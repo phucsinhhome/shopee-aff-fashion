@@ -1,0 +1,69 @@
+---
+name: shopee-affiliate-product
+description: Pick a random (or keyword-matched) product from the Shopee Affiliate Product Offer list (affiliate.shopee.vn), create its s.shopee.vn affiliate link, and save it to a folder named "data/<affiliate code>_<product name>" with metadata.md, product.json and a media/ folder of all product images, variation images and videos. Use when the user asks to grab, fetch, get or scrape a Shopee affiliate product or offer, get an affiliate link plus product details or media, or "lấy sản phẩm / lấy link affiliate Shopee", including several products at once or products matching a keyword.
+---
+
+# Shopee affiliate product grabber
+
+All paths here are relative to the project root (the folder that contains `.claude/`, `data/` and `remotion-promo/`). Run every command from there.
+
+Uses Playwright (`playwright-core`) attached over CDP to the user's already-running Chrome
+("Minh Personal" profile copy, `http://127.0.0.1:9333`). It reuses the open affiliate tab and
+calls the same APIs the site uses:
+
+- `GET /api/v3/offer/product/list` returns the offers. `batch_item_for_item_card_full` holds name, price, images,
+  `video_info_list`, `tier_variations`, rating, sold count and shop.
+- `POST /api/v3/gql?q=productOfferLinks` (`batchGetProductOfferLink`) is the "Get Link" button. It returns `https://s.shopee.vn/<code>`.
+- Media is downloaded straight from Shopee's CDN (`down-vn.img.susercontent.com`, `*.vod.susercontent.com`).
+
+## Hard rules
+
+- **Never open shopee.vn product pages or `affiliate.shopee.vn/offer/product_offer/<itemid>`.** Automated visits
+  trigger a Shopee CAPTCHA (scene `crawler_item`). This is why the description and attributes are not collected.
+  Ask the user before trying anything that visits product pages.
+- Only use the "Minh Personal" Chrome on port 9333. Never launch another profile, and never close the user's browser.
+- If a CAPTCHA or login page appears, stop and ask the user to solve it in that Chrome window. Never try to bypass it.
+
+## Steps
+
+1. Check Chrome is up: `curl -s --max-time 3 http://127.0.0.1:9333/json/version`.
+   If it isn't, the `chrome` MCP launcher (`~/.local/bin/chrome-mcp-wsl`) starts it. Using any `mcp__chrome__*` tool once is enough.
+2. Make sure `playwright-core` is installed in the project root:
+   `ls node_modules/playwright-core || ~/.local/opt/node/bin/npm i playwright-core`
+3. Run from the project root. Product folders go in `data/` under the project root (created if missing), whatever the current directory is:
+
+   ```bash
+   ~/.local/opt/node/bin/node .claude/skills/shopee-affiliate-product/scripts/grab_random_offer.mjs [options]
+   ```
+
+   | Option | Default | Meaning |
+   |---|---|---|
+   | `--keyword "<text>"` | none | only offers matching the keyword |
+   | `--count N` | 1 | number of products to grab in one run |
+   | `--pages N` | 5 | pick from a random page among the first N pages (20 offers each) |
+   | `--out <dir>` | `<project root>/data` | where product folders are created. Don't change it unless the user asks |
+
+   Products already saved (any folder in `data/` whose `product.json` has the same `item_id`) are skipped.
+   Use the Linux Node at `~/.local/opt/node/bin/node`. The Windows `npx` on PATH doesn't work from WSL paths.
+4. Check the result: the folder name starts with the code from the link, `metadata.md` has no empty key fields,
+   and `file media/*` shows JPEG/MP4.
+5. Tell the user the product name, affiliate link, folder path and media count.
+
+## Output
+
+```
+data/<code>_<product name, Windows-safe, ≤80 chars>/
+  metadata.md    link, code, name, product URL, shop, price/discount, commission rates,
+                 rating breakdown, sold, stock, variations, vouchers, media list
+  product.json   raw offer JSON + link (for later reuse, e.g. by product-review-builder)
+  media/         image_NN.jpg, variation_NN_<option>.jpg, video_NN.mp4, video_NN_thumb.jpg
+```
+
+## Errors
+
+| Message | Fix |
+|---|---|
+| `Shopee CAPTCHA is showing…` | Ask the user to solve it in Chrome, then rerun |
+| `Not on affiliate site` / login redirect | Ask the user to log in to affiliate.shopee.vn in that Chrome |
+| `Offer list API failed` / `Link API failed` | The session expired or the API changed. Inspect the open affiliate tab's network traffic with the `chrome` MCP (`list_network_requests`) and update the script |
+| `connect ECONNREFUSED 127.0.0.1:9333` | Chrome isn't running with remote debugging. See step 1 |

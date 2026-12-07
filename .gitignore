@@ -1,0 +1,24 @@
+# Product data: grabbed products, media, rendered videos and post links
+data/
+
+# Dependencies
+node_modules/
+
+# Remotion build and render output
+remotion-promo/build/
+remotion-promo/out/
+
+# Local secrets and machine-specific Claude settings
+.env
+.env.*
+.claude/settings.local.json
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+*.Zone.Identifier
+*.log
+
+# Template preview images (may be third-party product photos)
+remotion-promo/public/sample-*.jpg

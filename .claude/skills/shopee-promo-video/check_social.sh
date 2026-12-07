@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Check the 4 social post files of one or more product folders.
+# Usage: bash check_social.sh "<product folder>" ["<product folder>" ...]
+fail=0
+for dir in "$@"; do
+  out="$dir/output"
+  link=$(grep -o 'https://s.shopee.vn/[A-Za-z0-9]*' "$dir/metadata.md" | head -1)
+  echo "== $(basename "$dir")  ($link)"
+  for f in facebook_caption facebook_comment tiktok_caption tiktok_comment; do
+    p="$out/$f.md"
+    [ -s "$p" ] || { echo "  FAIL $f.md missing or empty"; fail=1; continue; }
+    txt=$(cat "$p")
+    probs=()
+    case $f in
+      *_comment) grep -qF "$link" <<<"$txt" || probs+=("affiliate link missing") ;;
+      *_caption) grep -q 'http' <<<"$txt" && probs+=("caption contains a URL") ;;
+    esac
+    grep -qiE 'tiepthilienket|quangcao|affiliate|tiếp thị liên kết' <<<"$txt" || probs+=("no disclosure")
+    tags=$(grep -oE '#[[:alnum:]_]+' <<<"$txt" | wc -l)
+    [ "$f" = facebook_caption ] && { [ "$tags" -ge 3 ] && [ "$tags" -le 5 ] || probs+=("hashtags=$tags (want 3-5)"); }
+    [ "$f" = tiktok_caption ] && { [ "$tags" -ge 4 ] && [ "$tags" -le 6 ] || probs+=("hashtags=$tags (want 4-6)"); }
+    len=$(printf %s "$txt" | wc -m)
+    [ "$f" = tiktok_caption ] && [ "$len" -gt 300 ] && probs+=("length=$len (>300)")
+    bad=$(grep -oiE 'rẻ nhất|tốt nhất|số 1|duy nhất|gợi cảm|sexy|quyến rũ|nóng bỏng|like nếu|share để|tag [0-9]|\*\*' <<<"$txt" | sort -u | paste -sd, -)
+    [ -n "$bad" ] && probs+=("banned: $bad")
+    if [ ${#probs[@]} -eq 0 ]; then echo "  ok   $f.md ($len chars, $tags tags)"; else echo "  FAIL $f.md: ${probs[*]}"; fail=1; fi
+  done
+done
+exit $fail

@@ -1,0 +1,182 @@
+# INSTALL: set up shopee-aff-fashion (for a Claude Code agent)
+
+You are an agent setting up this repository for a user. This file is all you need: follow the steps in order.
+Every step checks before it changes anything, so it is safe to rerun. When a step needs something only the user can do
+(a `sudo` password, logging in to a website, restarting WSL), stop, tell them exactly what to do, wait, then check again.
+
+What the repo does: Claude Code skills that grab Shopee affiliate products, render 9:16 promo videos with Remotion,
+write Facebook/TikTok captions, and post Reels to a Facebook page. They use the user's Chrome over the DevTools port 9333.
+Read `.claude/skills/shopee-pipeline/SKILL.md` after setup if you need the details.
+
+**Supported setup:** Windows 11 + WSL2 (Ubuntu), Claude Code running in WSL, Google Chrome installed on Windows.
+The repo must live on a Windows drive (`/mnt/c/...`), because Windows Chrome has to open the rendered videos to upload them.
+
+## 0. Ask the user
+
+Ask these in chat. They are free-text answers, so don't force them into a fixed list:
+
+| # | Question | Default / rule | Used as |
+|---|---|---|---|
+| 1 | Where should the repo go? | `/mnt/c/apps/shopee-aff-fashion`. Must start with `/mnt/<drive>/` | `REPO` |
+| 2 | Facebook page id: the part after `facebook.com/` in the page URL, e.g. `mypage.vn` for `https://www.facebook.com/mypage.vn` | letters, digits, dots only. If the page only has `profile.php?id=…`, use that number | `--page-id` |
+| 3 | Facebook page name exactly as Facebook shows it, e.g. `My Page VN` | case and spaces matter: the posting agent checks "Comment as <name>" | `--page-name` |
+| 4 | Chrome: create a new dedicated Chrome profile for automation (recommended), or reuse a user-data folder they already run with `--remote-debugging-port`? | new | step 4 |
+
+Also tell the user up front:
+- They need to log in to **affiliate.shopee.vn** and to the **Facebook account that manages the page** in the automation Chrome window (step 7).
+- They will be asked to run one `sudo` command in a separate WSL terminal (step 3).
+
+## 1. Prerequisites
+
+```bash
+grep -qi microsoft /proc/version && echo WSL || echo NOT-WSL
+wslinfo --networking-mode 2>/dev/null || echo "unknown (older WSL)"
+for c in git curl python3 claude; do command -v $c >/dev/null && echo "ok $c" || echo "MISSING $c"; done
+ls "/mnt/c/Program Files/Google/Chrome/Application/chrome.exe" "/mnt/c/Program Files (x86)/Google/Chrome/Application/chrome.exe" 2>/dev/null
+```
+
+- **Not WSL:** stop and tell the user that this setup expects WSL2 on Windows. On native Linux or macOS the posting step needs changes, because `set_video_file.mjs` and the Chrome launcher assume Windows Chrome.
+- **Networking mode is not `mirrored`:** WSL must reach Windows Chrome at `127.0.0.1:9333`. Ask the user to add this to `C:\Users\<them>\.wslconfig`, then run `wsl --shutdown` from PowerShell and reopen WSL and Claude Code:
+  ```ini
+  [wsl2]
+  networkingMode=mirrored
+  ```
+- **`git`, `curl` or `python3` missing:** ask the user to run `sudo apt-get update && sudo apt-get install -y git curl python3` in a WSL terminal.
+- **Chrome:** remember the path of the `chrome.exe` that exists (WSL form). It's `CHROME_EXE` in step 5. If none exists, ask the user to install Google Chrome on Windows.
+
+## 2. Get the repository
+
+```bash
+REPO=/mnt/c/apps/shopee-aff-fashion        # the user's answer 1
+if [ -d "$REPO/.git" ]; then git -C "$REPO" pull --ff-only; else git clone https://github.com/phucsinhhome/shopee-aff-fashion "$REPO"; fi
+cd "$REPO"
+```
+
+If the clone asks for credentials, the repo is private: ask the user to run `! gh auth login` (or give access), then retry.
+**From here on, run every command from `$REPO`.** All paths in the repo are relative to it.
+
+If the repo was already configured before (`setup/local.env` exists) and `git pull` refused because of local changes,
+run `bash setup/configure.sh --reset && git pull --ff-only && bash setup/configure.sh`.
+
+## 3. Node and dependencies
+
+The skills always use a Linux Node at `~/.local/opt/node`. The Windows `node`/`npx` on PATH break on WSL paths, so don't use them.
+
+```bash
+if [ ! -x ~/.local/opt/node/bin/node ]; then
+  V=$(curl -s https://nodejs.org/dist/index.json | python3 -c 'import json,sys; print(next(r["version"] for r in json.load(sys.stdin) if r["lts"]))')
+  mkdir -p ~/.local/opt && curl -fsSL "https://nodejs.org/dist/$V/node-$V-linux-x64.tar.xz" | tar -xJ -C ~/.local/opt
+  rm -rf ~/.local/opt/node && mv ~/.local/opt/node-$V-linux-x64 ~/.local/opt/node
+fi
+export PATH=$HOME/.local/opt/node/bin:$PATH
+node -v
+npm ci || npm i                                         # root: playwright-core
+(cd remotion-promo && (npm ci || npm i))                # Remotion project
+command -v chrome-devtools-mcp >/dev/null || npm i -g chrome-devtools-mcp
+(cd remotion-promo && node_modules/.bin/remotion browser ensure)   # downloads Remotion's headless Chrome
+node remotion-promo/scripts/render-product.mjs --bundle-only        # builds remotion-promo/build/
+```
+
+Use a 10-minute timeout for the npm and `remotion browser ensure` commands. They download a lot.
+
+**System libraries for Remotion's headless Chrome.** Find the missing ones:
+```bash
+ldd remotion-promo/node_modules/.remotion/chrome-headless-shell/*/*/chrome-headless-shell-*/chrome-headless-shell | grep 'not found'
+```
+If anything is listed, ask the user to run this in a **separate WSL terminal**. The `!` prompt can't ask for a sudo password.
+```bash
+sudo apt-get update && sudo apt-get install -y libnss3 libnspr4 libdbus-1-3 libatk1.0-0 libatk-bridge2.0-0 libgbm1 \
+  libxkbcommon0 libxrandr2 libxfixes3 libxcomposite1 libxdamage1 libpango-1.0-0 libcairo2 libcups2 libasound2t64
+```
+On older Ubuntu, `libasound2t64` is called `libasound2`. If `ldd` still lists a library, search for its package with `apt-file search <lib>`.
+Run the `ldd` check again until it prints nothing.
+
+## 4. Chrome user-data folder
+
+Chrome 136 and later refuse remote debugging on the default Chrome profile folder, so automation needs its own user-data folder.
+
+Get the Windows user name: `WINUSER=$(cmd.exe /c 'echo %USERNAME%' 2>/dev/null | tr -d '\r')`
+
+- **New dedicated profile (recommended):**
+  - `CHROME_USER_DATA_DIR = C:\Users\$WINUSER\ChromeClaude\User Data`
+  - `CHROME_PROFILE = Default`
+  - Chrome creates the folder on first launch. Nothing else to do here.
+- **Existing folder:** ask the user for the folder (Windows path) and the profile *directory* name inside it (e.g. `Default`, `Profile 3`).
+  It must not be Chrome's default `...\AppData\Local\Google\Chrome\User Data`.
+
+If Chrome is already open with this same user-data folder **without** the debugging port, the port won't open. Ask the user to close that Chrome window first.
+
+## 5. Fill in the placeholders and install the Chrome launcher
+
+The skills contain `{{FB_PAGE_ID}}`, `{{FB_PAGE_NAME}}` and `{{CHROME_PROFILE}}`. This script fills them in, saves the values in
+`setup/local.env` (git-ignored), and installs `~/.local/bin/chrome-mcp-wsl` from `setup/chrome-mcp-wsl.template`.
+If a different launcher was already there, it backs it up as `chrome-mcp-wsl.bak`.
+
+```bash
+bash setup/configure.sh \
+  --page-id "<answer 2>" \
+  --page-name "<answer 3>" \
+  --chrome-profile "<CHROME_PROFILE>" \
+  --chrome-user-data-dir '<CHROME_USER_DATA_DIR>' \
+  --chrome-exe "<CHROME_EXE from step 1>"
+grep -rn '{{' .claude || echo "all placeholders filled"
+```
+
+Use single quotes around the Windows path so bash keeps the backslashes.
+
+## 6. Register the Chrome MCP server in Claude Code
+
+The skills use MCP tools named `mcp__chrome__*`, so the server must be called exactly `chrome`.
+
+```bash
+claude mcp get chrome 2>/dev/null || claude mcp add --scope user chrome -- "$HOME/.local/bin/chrome-mcp-wsl"
+```
+
+If `chrome` already exists with a different command, show the user both and ask before replacing it
+(`claude mcp remove --scope user chrome`, then the `add` above).
+
+## 7. Start Chrome and log in
+
+```bash
+~/.local/bin/chrome-mcp-wsl --start-only        # opens Windows Chrome with --remote-debugging-port=9333
+curl -s --max-time 3 http://127.0.0.1:9333/json/version
+```
+
+If `curl` gets no answer:
+- check that mirrored networking is on (step 1)
+- check that no other Chrome window uses the same user-data folder (step 4)
+- check that Windows Firewall isn't blocking it
+
+Then ask the user to do this **in the Chrome window that just opened**, and to tell you when they're done:
+1. Open `https://affiliate.shopee.vn/offer/product_offer`, log in, and leave that tab open. The product grabber reuses it. If a CAPTCHA shows, they solve it.
+2. Log in to Facebook with the account that manages the page, open `https://www.facebook.com/<page id>`, and check that they can act as the page ("Switch now" / "Manage Page").
+3. Optional: log in to TikTok. The TikTok posting flow isn't built yet.
+
+## 8. Verify
+
+```bash
+bash setup/check.sh
+```
+
+All lines must be `OK` and the last line `READY`. `WARN` lines are fine. Fix every `FAIL` using the step it points to, then run it again.
+
+## 9. Finish
+
+Tell the user:
+- Setup is done. **Restart Claude Code** in `$REPO` so it loads the `chrome` MCP server, the skills and the agents.
+- First run: `/shopee-pipeline count=1 platforms=facebook`. It grabs one product, renders it, and asks before posting.
+  The first Facebook post is always one product only, so they can check it.
+- Product data goes to `data/` (git-ignored).
+- To update later: `bash setup/configure.sh --reset && git pull --ff-only && bash setup/configure.sh`.
+- Before committing changes to the skills: run `bash setup/configure.sh --reset` first, so the page id and name aren't committed. After committing, run `bash setup/configure.sh` again.
+
+## Reference
+
+| Item | Where |
+|---|---|
+| Linux Node | `~/.local/opt/node/bin` |
+| Chrome DevTools port | `127.0.0.1:9333` (fixed in skills and scripts) |
+| Chrome launcher / MCP | `~/.local/bin/chrome-mcp-wsl`, registered as MCP server `chrome` (user scope) |
+| User values | `setup/local.env` (git-ignored), applied by `setup/configure.sh` |
+| Readiness check | `setup/check.sh` (`--no-chrome` skips the browser checks) |
+| Product folders | `data/<affiliate code>_<product name>/` |

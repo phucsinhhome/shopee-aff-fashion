@@ -1,8 +1,8 @@
-# Facebook Reel posting procedure (Linh VL page)
+# Facebook Reel posting procedure ({{FB_PAGE_NAME}} page)
 
 All paths here are relative to the project root (the folder that contains `.claude/`, `data/` and `remotion-promo/`). Run every command from there.
 
-Browser: the `chrome` MCP server (`mcp__chrome__*` tools). It drives the "Minh Personal" Chrome on port 9333, which is logged in to Facebook.
+Browser: the `chrome` MCP server (`mcp__chrome__*` tools). It drives the "{{CHROME_PROFILE}}" Chrome on port 9333, which is logged in to Facebook.
 Load the tools in one ToolSearch call:
 `select:mcp__chrome__list_pages,mcp__chrome__new_page,mcp__chrome__select_page,mcp__chrome__navigate_page,mcp__chrome__take_snapshot,mcp__chrome__take_screenshot,mcp__chrome__click,mcp__chrome__fill,mcp__chrome__type_text,mcp__chrome__press_key,mcp__chrome__upload_file,mcp__chrome__wait_for,mcp__chrome__evaluate_script,mcp__chrome__close_page`
 
@@ -20,13 +20,13 @@ Read both text files first. Post their content **exactly**, trimmed of the trail
 
 ### 1. Act as the page
 
-1. `navigate_page` to `https://www.facebook.com/linhvl71`.
+1. `navigate_page` to `https://www.facebook.com/{{FB_PAGE_ID}}`.
 2. You're acting as the page when there is a **"Manage Page"** sidebar with "Creator Dashboard" and "Edit". This was the case on 2026-12-05.
-   If the header shows "Switch now" / "Switch Profile" / "Use Page" instead, click it to switch into **Linh VL** and confirm the dialog.
+   If the header shows "Switch now" / "Switch Profile" / "Use Page" instead, click it to switch into **{{FB_PAGE_NAME}}** and confirm the dialog.
 
 ### 2. Create the Reel
 
-1. `navigate_page` to `https://www.facebook.com/linhvl71/reels/`.
+1. `navigate_page` to `https://www.facebook.com/{{FB_PAGE_ID}}/reels/`.
    The direct `/reels/create` URL can leave the tab unreadable, so avoid it.
    **Note the newest reel's id first** (first tile link `/reel/<id>/…`), so you can spot the new one later.
 2. Click **Create reel**. A "Create reel" modal opens and shows "Loading...", then **"Add video or drag and drop"**.
@@ -65,7 +65,7 @@ Read both text files first. Post their content **exactly**, trimmed of the trail
 ### 4. Find the Reel URL
 
 1. The reel shows up in the Reels tab only **about 2 minutes** after posting.
-   Reload `https://www.facebook.com/linhvl71/reels/` every 30–60 s, using `wait_for` with a timeout between reloads.
+   Reload `https://www.facebook.com/{{FB_PAGE_ID}}/reels/` every 30–60 s, using `wait_for` with a timeout between reloads.
 2. Tile links look like `/reel/<id>/?s=fb_shorts_profile&stack_idx=0`. The new reel is the first tile with an id different from the one you noted, and 0 views.
    Open it: it shows the caption's first line plus "… See more", "View insights" and "Boost reel".
    Record `https://www.facebook.com/reel/<id>`. The "View insights" link holds a separate post/content id, which is worth noting.
@@ -74,13 +74,13 @@ Read both text files first. Post their content **exactly**, trimmed of the trail
 
 ### 5. Add the first comment, as the page
 
-1. On the reel's page the panel shows "No comments yet". The textbox must read **"Comment as Linh VL"**.
+1. On the reel's page the panel shows "No comments yet". The textbox must read **"Comment as {{FB_PAGE_NAME}}"**.
    If it shows a different name, use the **"Switch to a different profile or Page"** button next to it.
 2. Type the content of `facebook_comment.md` into the comment box and press `Enter`.
    For a line break inside the comment, use `Shift+Enter`, because a plain `Enter` sends it.
 3. Confirm the comment appears under the page name and that the link is intact.
    Facebook may turn the link into a preview card, which is fine.
-   You'll see the alert "Your comment was submitted". The comment is an `article` labelled "Comment by Linh VL …".
+   You'll see the alert "Your comment was submitted". The comment is an `article` labelled "Comment by {{FB_PAGE_NAME}} …".
 4. Get the comment link: the comment's timestamp (e.g. "1m") links to `…/reel/<id>/?comment_id=…`.
    Read its `href` via `snapshot` or `evaluate_script`. If you can't get it, record the reel URL plus `(comment posted)` and explain in notes.
 

@@ -22,3 +22,6 @@ desktop.ini
 
 # Template preview images (may be third-party product photos)
 remotion-promo/public/sample-*.jpg
+
+# Local values for setup/configure.sh
+setup/local.env

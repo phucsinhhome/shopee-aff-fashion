@@ -76,7 +76,7 @@ Only folders that pass go to step 3.
 
 Posting is public and hard to undo. Follow the `social-video-poster` skill's rules.
 
-1. **Confirmation gate (always, AskUserQuestion).** Show the platforms, the page (Facebook: Linh VL), each product's name and video length,
+1. **Confirmation gate (always, AskUserQuestion).** Show the platforms, the page (Facebook: {{FB_PAGE_NAME}}), each product's name and video length,
    and the first line of each caption. Say the posts will be public. Offer: post all / post first product only / don't post.
    Skip this only if the user already approved these exact products for these platforms in this conversation.
    On the first run of a new platform, or after a posting flow changed, post **one** product only and let the user check it.

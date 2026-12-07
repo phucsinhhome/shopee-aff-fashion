@@ -1,7 +1,7 @@
 // Pick a random Shopee Affiliate product offer, create its affiliate link,
 // and save metadata + media to "<project root>/data/<affiliate code>_<product name>/".
 //
-// Attaches with Playwright to the already-running Chrome ("Minh Personal" profile
+// Attaches with Playwright to the already-running Chrome ("{{CHROME_PROFILE}}" profile
 // copy, CDP on 127.0.0.1:9333). It never opens shopee.vn product pages, because
 // Shopee answers automated product-page visits with a CAPTCHA ("crawler_item").
 // All product data comes from the affiliate offer-list API.

@@ -8,7 +8,7 @@ description: Pick a random (or keyword-matched) product from the Shopee Affiliat
 All paths here are relative to the project root (the folder that contains `.claude/`, `data/` and `remotion-promo/`). Run every command from there.
 
 Uses Playwright (`playwright-core`) attached over CDP to the user's already-running Chrome
-("Minh Personal" profile copy, `http://127.0.0.1:9333`). It reuses the open affiliate tab and
+("{{CHROME_PROFILE}}" profile copy, `http://127.0.0.1:9333`). It reuses the open affiliate tab and
 calls the same APIs the site uses:
 
 - `GET /api/v3/offer/product/list` returns the offers. `batch_item_for_item_card_full` holds name, price, images,
@@ -21,7 +21,7 @@ calls the same APIs the site uses:
 - **Never open shopee.vn product pages or `affiliate.shopee.vn/offer/product_offer/<itemid>`.** Automated visits
   trigger a Shopee CAPTCHA (scene `crawler_item`). This is why the description and attributes are not collected.
   Ask the user before trying anything that visits product pages.
-- Only use the "Minh Personal" Chrome on port 9333. Never launch another profile, and never close the user's browser.
+- Only use the "{{CHROME_PROFILE}}" Chrome on port 9333. Never launch another profile, and never close the user's browser.
 - If a CAPTCHA or login page appears, stop and ask the user to solve it in that Chrome window. Never try to bypass it.
 
 ## Steps

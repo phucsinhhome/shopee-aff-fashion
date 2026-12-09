@@ -151,9 +151,27 @@ If `curl` gets no answer:
 - check that Windows Firewall isn't blocking it
 
 Then ask the user to do this **in the Chrome window that just opened**, and to tell you when they're done:
-1. Open `https://affiliate.shopee.vn/offer/product_offer`, log in, and leave that tab open. The product grabber reuses it. If a CAPTCHA shows, they solve it.
-2. Log in to Facebook with the account that manages the page, open `https://www.facebook.com/<page id>`, and check that they can act as the page ("Switch now" / "Manage Page").
+1. Open `https://affiliate.shopee.vn/offer/product_offer` and log in with the Shopee account that has the affiliate program.
+   If a CAPTCHA or "Please try again later" page shows, they solve it or wait a few minutes. Leave that tab open.
+2. Open `https://www.facebook.com` and log in with the personal account that **manages the page** (admin or full control).
+   They don't need to switch to the page: you do that next. If Facebook asks for a code or a checkpoint, they complete it.
 3. Optional: log in to TikTok. The TikTok posting flow isn't built yet.
+
+Then check the logins and switch Facebook into the page:
+```bash
+~/.local/opt/node/bin/node setup/check_logins.mjs --switch
+```
+It must print three `OK` lines: Shopee logged in, Facebook logged in, and Facebook acting as (or switched to) the page.
+It reads the page id and name from `setup/local.env` (step 5), switches through the account menu if needed, and confirms the switch
+by the page's numeric id. It never types passwords. Shopee is checked from cookies only, because scripted visits to Shopee trigger its CAPTCHA.
+Don't run it in a loop.
+- `Shopee: not logged in` / `Facebook: not logged in`: ask the user to log in (1 or 2), then rerun.
+- `Shopee: a tab shows a CAPTCHA`: ask the user to solve it or wait a few minutes, then reload the affiliate tab and rerun.
+- `couldn't read the numeric id`: the page id in step 5 is wrong, or this account can't see the page. Check the page URL with the user.
+- `couldn't switch … automatically`: the account may not be a page admin. Ask the user to switch by hand:
+  profile picture (top right) → **See all profiles** → the page. Then rerun **without** `--switch` to confirm.
+
+The posting agent also checks it is acting as the page before each post, so a later switch back to the personal profile is caught there.
 
 ## 7b. Telegram bot (approval before posting)
 
@@ -220,5 +238,6 @@ Tell the user:
 | Chrome launcher / MCP | `~/.local/bin/chrome-mcp-wsl`, registered as MCP server `chrome` (user scope) |
 | User values | `setup/local.env` (git-ignored), applied by `setup/configure.sh` |
 | Telegram bot | `.env` (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`), helper `.claude/skills/shopee-pipeline/scripts/telegram.mjs` |
+| Login + fan page check | `setup/check_logins.mjs` (`--switch` switches Facebook into the page) |
 | Readiness check | `setup/check.sh` (`--no-chrome` skips the browser checks) |
 | Product folders | `data/<affiliate code>_<product name>/` |

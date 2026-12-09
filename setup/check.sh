@@ -54,9 +54,12 @@ if [ "${1:-}" != "--no-chrome" ]; then
   echo "== browser"
   if v=$(curl -s --max-time 3 "$CDP/json/version"); then
     ok "Chrome debugging port 9333: $(grep -o '"Browser"[^,]*' <<<"$v")"
-    tabs=$(curl -s --max-time 3 "$CDP/json/list")
-    grep -q 'affiliate.shopee.vn' <<<"$tabs" && ok "affiliate.shopee.vn tab open" || warn "no affiliate.shopee.vn tab open (open it and log in)"
-    grep -q 'facebook.com' <<<"$tabs" && ok "facebook.com tab open" || warn "no facebook.com tab open (needed only for posting)"
+    if [ -x "$NODE" ] && [ -d node_modules/playwright-core ]; then
+      logins=$("$NODE" setup/check_logins.mjs 2>&1); rc=$?
+      printf '%s\n' "$logins"; [ $rc = 0 ] || fail=1
+    else
+      warn "login check skipped (needs Node and the root npm install)"
+    fi
   else
     bad "nothing answers on $CDP: start Chrome with ~/.local/bin/chrome-mcp-wsl --start-only"
   fi

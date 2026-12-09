@@ -11,7 +11,7 @@ Don't hand this skill to a subagent.
 ```
  [1] product_picker ──► folders ──► [2] promo_video_maker × N (parallel) ──► ok folders
                                                                                │
-                           user confirms (posts are public) ◄──────────────────┘
+              user approves on Telegram (posts are public) ◄───────────────────┘
                                                                                │
                          [3] facebook_poster ──► tiktok_poster ──► …  (one agent per platform)
 ```
@@ -31,6 +31,18 @@ Product folders live in `data/<code>_<name>/`. Files on disk are the hand-off be
 | `folders` | none | explicit product folders instead of step 1's output (paths under `data/`) |
 
 Restate the plan in one line, then start. Don't ask questions before step 3's confirmation unless the request is unclear.
+
+### Telegram
+
+The orchestrator talks to the user through a Telegram bot: it asks for posting approval there (step 3) and sends the
+final report there (step 4). The helper is `.claude/skills/shopee-pipeline/scripts/telegram.mjs` (run it with
+`$HOME/.local/opt/node/bin/node`). It reads `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` from `.env` in the project root.
+
+At the start of a run, check it once: `node .claude/skills/shopee-pipeline/scripts/telegram.mjs check` must print `OK …`.
+If it fails (no `.env`, bad token, webhook set), say so in one line and fall back to AskUserQuestion for step 3 and to
+chat only for step 4. Don't stop the run because of it.
+
+Optionally send a short progress line after steps 1 and 2 (`telegram.mjs send "…"`), e.g. `Đã render 3/3 video, chờ duyệt.`
 
 ### Platform registry
 
@@ -76,13 +88,25 @@ Only folders that pass go to step 3.
 
 Posting is public and hard to undo. Follow the `social-video-poster` skill's rules.
 
-1. **Confirmation gate (always, AskUserQuestion).** Show the platforms, the page (Facebook: {{FB_PAGE_NAME}}), each product's name and video length,
-   and the first line of each caption. Say the posts will be public. Offer: post all / post first product only / don't post.
-   Skip this only if the user already approved these exact products for these platforms in this conversation.
-   On the first run of a new platform, or after a posting flow changed, post **one** product only and let the user check it.
-2. Drop products that already show `posted` for that platform (see the registry's "Done when" column).
+1. **Drop products that already show `posted`** for every requested platform (see the registry's "Done when" column).
+2. **Approval gate (always). Only approved products get posted.**
+   Skip it only if the user already approved these exact products for these platforms in this conversation.
+   - **Telegram (default):** run, with `run_in_background: true` (the user may take a while to answer):
+     ```bash
+     $HOME/.local/opt/node/bin/node .claude/skills/shopee-pipeline/scripts/telegram.mjs ask \
+       --platforms facebook --timeout 3600 --out <scratchpad>/approval.json "<folder>" "<folder>" …
+     ```
+     It sends a header (platforms, posts are public), then each product's video with its name and the first lines of the
+     caption, with **✅ Đăng / ❌ Bỏ qua** buttons (plus "all" buttons for several products). Tell the user in chat that the
+     approval request is waiting in Telegram. Wait for the background command to finish (you are notified; don't poll),
+     then read its output: one `APPROVED <folder>` / `REJECTED <folder>` / `NO_ANSWER <folder>` line per product, then `APPROVAL_DONE`.
+     **Post only the `APPROVED` folders.** `REJECTED` and `NO_ANSWER` are skipped, never posted. If none is approved, skip to step 4.
+     If the command exits with `ERROR:`, don't post anything yet: use the AskUserQuestion fallback.
+   - **Fallback (Telegram not working): AskUserQuestion.** Show the platforms, the page (Facebook: {{FB_PAGE_NAME}}), each product's name
+     and video length, and the first line of each caption. Say the posts will be public. Offer: post all / post first product only / don't post.
+   - On the first run of a new platform, or after a posting flow changed, send **one** product only for approval and let the user check the post.
 3. Check Chrome on port 9333 again.
-4. For each **ready** platform, launch its poster agent with the folder paths, in order, and say the confirmation is done.
+4. For each **ready** platform, launch its poster agent with the **approved** folder paths only, in order, and say the confirmation is done.
    **Run platform agents one after another, not in parallel.** They all drive the same Chrome through the same `chrome` MCP server,
    which has one selected tab. Parallel agents would click in each other's tabs.
    If an agent type isn't loaded (the session started before its file existed), use `general-purpose` and tell it to read and follow `.claude/agents/<name>.md`.
@@ -96,8 +120,11 @@ One table, one row per product:
 | product | video | facebook | tiktok | notes |
 |---|---|---|---|---|
 
-Put the post links in the platform columns, or `skipped` / `failed: <reason>`. Then add the reminders from `shopee-promo-video` section 4
+Put the post links in the platform columns, or `skipped` / `rejected` / `no answer` / `failed: <reason>`. Then add the reminders from `shopee-promo-video` section 4
 and `social-video-poster` step 6. Keep the report short.
+
+Also send it to Telegram (plain text, one line per product: name, then each platform's link or status), piped on stdin:
+`printf '%s\n' "…" | $HOME/.local/opt/node/bin/node .claude/skills/shopee-pipeline/scripts/telegram.mjs send`
 
 ## Resuming
 

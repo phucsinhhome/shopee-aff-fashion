@@ -152,6 +152,18 @@ Then ask the user to do this **in the Chrome window that just opened**, and to t
 2. Log in to Facebook with the account that manages the page, open `https://www.facebook.com/<page id>`, and check that they can act as the page ("Switch now" / "Manage Page").
 3. Optional: log in to TikTok. The TikTok posting flow isn't built yet.
 
+## 7b. Telegram bot (approval before posting)
+
+The pipeline asks for posting approval and sends its report through a Telegram bot. Without it, it falls back to asking in Claude Code.
+
+1. Ask the user to create a bot: in Telegram, message **@BotFather**, send `/newbot`, follow the prompts, and paste the token here.
+2. `cp -n .env.example .env`, then put the token in `TELEGRAM_BOT_TOKEN`.
+3. Ask the user to send any message (e.g. `hi`) to their new bot, then run
+   `~/.local/opt/node/bin/node .claude/skills/shopee-pipeline/scripts/telegram.mjs chat-id` and put their chat's id in `TELEGRAM_CHAT_ID`.
+4. `~/.local/opt/node/bin/node .claude/skills/shopee-pipeline/scripts/telegram.mjs check` must print `OK …`.
+
+Don't use the same bot for anything that also polls it (another bot framework or a webhook): only one reader can get its updates.
+
 ## 8. Verify
 
 ```bash
@@ -178,5 +190,6 @@ Tell the user:
 | Chrome DevTools port | `127.0.0.1:9333` (fixed in skills and scripts) |
 | Chrome launcher / MCP | `~/.local/bin/chrome-mcp-wsl`, registered as MCP server `chrome` (user scope) |
 | User values | `setup/local.env` (git-ignored), applied by `setup/configure.sh` |
+| Telegram bot | `.env` (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`), helper `.claude/skills/shopee-pipeline/scripts/telegram.mjs` |
 | Readiness check | `setup/check.sh` (`--no-chrome` skips the browser checks) |
 | Product folders | `data/<affiliate code>_<product name>/` |

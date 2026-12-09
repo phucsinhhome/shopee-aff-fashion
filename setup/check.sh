@@ -36,6 +36,10 @@ PATH="$HOME/.local/opt/node/bin:$PATH" command -v chrome-devtools-mcp >/dev/null
 command -v claude >/dev/null && ok "claude CLI" || warn "claude CLI not on PATH"
 
 echo "== configuration"
+if [ -x "$NODE" ]; then
+  tg=$("$NODE" .claude/skills/shopee-pipeline/scripts/telegram.mjs check 2>&1 | tail -1)
+  case "$tg" in OK*) ok "Telegram: ${tg#OK }";; *) warn "Telegram not working (approval falls back to Claude Code): $tg";; esac
+fi
 if grep -rlE '\{\{(FB_PAGE_ID|FB_PAGE_NAME|CHROME_PROFILE)\}\}' .claude >/dev/null 2>&1; then
   bad "placeholders not filled: run setup/configure.sh"
 else

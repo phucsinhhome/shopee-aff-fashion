@@ -23,7 +23,7 @@ If the caption/comment files are missing, run the `shopee-promo-video` skill in 
 Ready-to-post check (from the project root):
 ```bash
 for d in data/*/; do o="$d/output"; [ -f "$o/promo.mp4" ] || continue
-  st=$(grep -q '| facebook |.*| posted |' "$o/social_links.md" 2>/dev/null && echo POSTED || echo TODO)
+  st=$(grep -q '^| facebook | posted |' "$o/social_links.md" 2>/dev/null && echo POSTED || echo TODO)
   echo "$st facebook  $d"; done
 ```
 
@@ -37,7 +37,9 @@ for d in data/*/; do o="$d/output"; [ -f "$o/promo.mp4" ] || continue
 ## Steps
 
 1. **Pick products:** use the ready-to-post check. Only post products the user asked for. Never re-post one that already shows `posted`.
-2. **Confirm with the user** (AskUserQuestion) unless they already said so in this conversation for exactly these products. Name the page, the products, and say the posts will be public.
+2. **Confirm with the user** unless they already said so in this conversation for exactly these products. Name the page, the products, and say the posts will be public.
+   If Telegram is set up (`node .claude/skills/shopee-pipeline/scripts/telegram.mjs check` prints `OK`), ask there with `telegram.mjs ask`
+   as the `shopee-pipeline` skill's step 3 describes, and post only the `APPROVED` folders. Otherwise use AskUserQuestion.
    On the **first ever run, or after the flow changed**, post **one** product only. Let the user check it before doing the rest.
 3. **Chrome:** `curl -s --max-time 3 http://127.0.0.1:9333/json/version` must answer. Only the "{{CHROME_PROFILE}}" Chrome on port 9333 is used.
 4. **Launch `facebook_poster`:** use `subagent_type: "facebook_poster"`. That type loads only in sessions started after `.claude/agents/facebook_poster.md` was created.

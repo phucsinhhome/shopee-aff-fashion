@@ -11,6 +11,7 @@ remotion-promo/out/
 # Local secrets and machine-specific Claude settings
 .env
 .env.*
+!.env.example
 .claude/settings.local.json
 
 # OS and editor files

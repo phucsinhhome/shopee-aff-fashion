@@ -21,10 +21,13 @@ Ask these in chat. They are free-text answers, so don't force them into a fixed 
 | 2 | Facebook page id: the part after `facebook.com/` in the page URL, e.g. `mypage.vn` for `https://www.facebook.com/mypage.vn` | letters, digits, dots only. If the page only has `profile.php?id=…`, use that number | `--page-id` |
 | 3 | Facebook page name exactly as Facebook shows it, e.g. `My Page VN` | case and spaces matter: the posting agent checks "Comment as <name>" | `--page-name` |
 | 4 | Chrome: create a new dedicated Chrome profile for automation (recommended), or reuse a user-data folder they already run with `--remote-debugging-port`? | new | step 4 |
+| 5 | Use a Telegram bot to approve posts and get run reports? They'll create the bot in step 7b (2 minutes, needs the Telegram app). Without it, approval is asked in Claude Code instead | yes | step 7b |
 
 Also tell the user up front:
 - They need to log in to **affiliate.shopee.vn** and to the **Facebook account that manages the page** in the automation Chrome window (step 7).
 - They will be asked to run one `sudo` command in a separate WSL terminal (step 3).
+- If they answered yes to question 5: they'll create a Telegram bot with @BotFather and paste its token into the chat (step 7b).
+  The token is stored only in `.env` in the repo, which is git-ignored.
 
 ## 1. Prerequisites
 
@@ -154,15 +157,39 @@ Then ask the user to do this **in the Chrome window that just opened**, and to t
 
 ## 7b. Telegram bot (approval before posting)
 
-The pipeline asks for posting approval and sends its report through a Telegram bot. Without it, it falls back to asking in Claude Code.
+The pipeline sends each product's video to Telegram with ✅ / ❌ buttons and posts only the approved ones. It also sends the run report there.
+Skip this step if the user answered no to question 5: approval then falls back to asking in Claude Code.
 
-1. Ask the user to create a bot: in Telegram, message **@BotFather**, send `/newbot`, follow the prompts, and paste the token here.
-2. `cp -n .env.example .env`, then put the token in `TELEGRAM_BOT_TOKEN`.
-3. Ask the user to send any message (e.g. `hi`) to their new bot, then run
-   `~/.local/opt/node/bin/node .claude/skills/shopee-pipeline/scripts/telegram.mjs chat-id` and put their chat's id in `TELEGRAM_CHAT_ID`.
-4. `~/.local/opt/node/bin/node .claude/skills/shopee-pipeline/scripts/telegram.mjs check` must print `OK …`.
+Helpers for this step (run from `$REPO`):
+```bash
+TG="$HOME/.local/opt/node/bin/node .claude/skills/shopee-pipeline/scripts/telegram.mjs"
+set_env() {  # set_env KEY VALUE: replace the line in .env, or add it
+  touch .env
+  if grep -q "^$1=" .env; then sed -i "s|^$1=.*|$1=$2|" .env; else printf '%s=%s\n' "$1" "$2" >> .env; fi
+}
+```
 
-Don't use the same bot for anything that also polls it (another bot framework or a webhook): only one reader can get its updates.
+1. **Already set up?** `$TG check`. If it prints `OK …`, tell the user which bot and chat it uses and go to step 8.
+2. **Token.** If `.env` has no working `TELEGRAM_BOT_TOKEN`, ask the user to:
+   open Telegram, message **@BotFather**, send `/newbot`, choose a name and a username ending in `bot`, and paste the token it gives
+   (looks like `123456789:AAH…`). Check the format (`^[0-9]+:[A-Za-z0-9_-]+$`), then:
+   ```bash
+   set_env TELEGRAM_BOT_TOKEN '<token>'
+   ```
+   Don't echo the token back in chat or write it anywhere else.
+3. **Chat id.** Ask the user to open their new bot in Telegram, press **Start** (or send `hi`), and tell you when done. Then run `$TG chat-id`.
+   It prints `<id>  <type>  <name>` per chat that messaged the bot. Pick the user's private chat (type `private`); if there are several, ask which.
+   If it prints "No messages yet", ask them to send a message again and rerun.
+   ```bash
+   set_env TELEGRAM_CHAT_ID '<id>'
+   ```
+   To get messages in a group instead: add the bot to the group, send a message there, and use the group's id (negative number).
+4. **Check:** `$TG check` must print `OK bot @<bot> -> chat <id> (…)`. Then send a test: `$TG send "Kết nối Telegram OK"` and ask the user if it arrived.
+   - `Unauthorized` / `Not Found`: wrong token, redo 2.
+   - `chat not found`: wrong chat id, or the user didn't press Start, redo 3.
+   - `a webhook is set`: the bot is used by something else. Ask the user to make a new bot just for this.
+
+Use this bot only for this repo: if another program also reads its updates (polling or webhook), the approval buttons won't reach the pipeline.
 
 ## 8. Verify
 
@@ -176,9 +203,11 @@ All lines must be `OK` and the last line `READY`. `WARN` lines are fine. Fix eve
 
 Tell the user:
 - Setup is done. **Restart Claude Code** in `$REPO` so it loads the `chrome` MCP server, the skills and the agents.
-- First run: `/shopee-pipeline count=1 platforms=facebook`. It grabs one product, renders it, and asks before posting.
+- First run: `/shopee-pipeline count=1 platforms=facebook`. It grabs one product, renders it, and asks before posting:
+  in Telegram (✅ Đăng / ❌ Bỏ qua under the video) if step 7b was done, otherwise in Claude Code.
+  Only approved products are posted, and a product with no answer within an hour is skipped. The run report also arrives in Telegram.
   The first Facebook post is always one product only, so they can check it.
-- Product data goes to `data/` (git-ignored).
+- Product data goes to `data/` (git-ignored). The Telegram token and chat id are in `.env` (git-ignored).
 - To update later: `bash setup/configure.sh --reset && git pull --ff-only && bash setup/configure.sh`.
 - Before committing changes to the skills: run `bash setup/configure.sh --reset` first, so the page id and name aren't committed. After committing, run `bash setup/configure.sh` again.
 

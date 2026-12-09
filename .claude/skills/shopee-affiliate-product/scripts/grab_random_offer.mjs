@@ -7,6 +7,11 @@
 // All product data comes from the affiliate offer-list API.
 //
 // Usage: node grab_random_offer.mjs [--out <dir, default <project root>/data>] [--keyword "áo thun"] [--pages 5] [--count 1]
+//
+// Exit codes: 0 ok, 1 error, 3 blocked by Shopee. When blocked it prints one line
+//   BLOCKED: captcha <url>   (anti-bot challenge or "try again later" page; the user must solve it in Chrome)
+//   BLOCKED: login <url>     (logged out of affiliate.shopee.vn)
+// and leaves the affiliate tab open on that page, in front, for the user. Products saved before the block stay saved.
 
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
@@ -30,6 +35,25 @@ const keyword = opt('keyword', '');
 const maxPages = Number(opt('pages', 5));
 const count = Math.max(1, Number(opt('count', 1)));
 const PAGE_LIMIT = 20;
+
+// Thrown when Shopee shows an anti-bot challenge or a login page. Never retried: a person has to resolve it.
+class BlockedError extends Error {
+  constructor(kind, url) { super(`${kind} ${url}`); this.kind = kind; this.url = url; }
+}
+const ANTI_BOT_CODES = new Set([90309999]); // seen as {"error":90309999,...} when Shopee's anti-bot kicks in
+const isChallengeUrl = (u) => /shopee\.vn\/verify\/|anti_bot_tracking_id/.test(u);
+const isLoginUrl = (u) => /shopee\.vn\/(buyer\/)?login|accounts\.shopee/.test(u);
+let activePage = null;
+
+// Call after a failed API answer or at any checkpoint: turns a challenge/login state into a BlockedError.
+function checkBlocked(page, body = '') {
+  const url = page.url();
+  if (isChallengeUrl(url)) throw new BlockedError('captcha', url);
+  if (isLoginUrl(url)) throw new BlockedError('login', url);
+  let j; try { j = JSON.parse(body); } catch {}
+  if (j && (ANTI_BOT_CODES.has(j.error) || ANTI_BOT_CODES.has(j.code))) throw new BlockedError('captcha', url);
+  if (j && (j.is_login === false || /not.?login|unauthori[sz]ed/i.test(String(j.msg || j.message || '')))) throw new BlockedError('login', url);
+}
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const vnd = (raw) => (raw == null || raw === '' ? '' : `₫${Math.round(Number(raw) / 100000).toLocaleString('vi-VN')}`);
@@ -56,8 +80,9 @@ async function getAffiliatePage(ctx) {
     await page.goto(OFFER_URL, { waitUntil: 'domcontentloaded' });
     await sleep(3000);
   }
-  if (/verify\/(captcha|traffic)/.test(page.url())) throw new Error('Shopee CAPTCHA is showing in the affiliate tab. Solve it in Chrome, then rerun.');
-  if (!page.url().startsWith('https://affiliate.shopee.vn/')) throw new Error(`Not on affiliate site (${page.url()}). Log in to affiliate.shopee.vn in that Chrome.`);
+  activePage = page;
+  checkBlocked(page);
+  if (!page.url().startsWith('https://affiliate.shopee.vn/')) throw new BlockedError('login', page.url());
   return { page, opened };
 }
 
@@ -72,8 +97,11 @@ async function fetchOffers(page) {
   const q = new URLSearchParams({ list_type: '0', sort_type: '1', page_offset: String(offset), page_limit: String(PAGE_LIMIT), client_type: '1' });
   if (keyword) q.set('keyword', keyword);
   const { status, body } = await apiGet(page, `/api/v3/offer/product/list?${q}`);
-  const json = JSON.parse(body);
-  if (status !== 200 || json.code !== 0) throw new Error(`Offer list API failed: ${status} ${body.slice(0, 200)}`);
+  let json; try { json = JSON.parse(body); } catch {}
+  if (status !== 200 || json?.code !== 0) {
+    checkBlocked(page, body);
+    throw new Error(`Offer list API failed: ${status} ${body.slice(0, 200)}`);
+  }
   return json.data?.list || [];
 }
 
@@ -96,7 +124,8 @@ async function getOfferLink(page, offer) {
     });
     return { status: r.status, body: await r.text() };
   }, payload);
-  const link = JSON.parse(res.body)?.data?.productOfferLinks?.[0]?.productOfferLink;
+  let link; try { link = JSON.parse(res.body)?.data?.productOfferLinks?.[0]?.productOfferLink; } catch {}
+  if (!link) checkBlocked(page, res.body);
   if (!link) throw new Error(`Link API failed: ${res.status} ${res.body.slice(0, 300)}`);
   return link;
 }
@@ -211,6 +240,7 @@ async function main() {
   const browser = await chromium.connectOverCDP(CDP);
   const ctx = browser.contexts()[0];
   const { page, opened } = await getAffiliatePage(ctx);
+  let blocked = false;
   try {
     const done = existingCodesAndItems();
     const fresh = (list) => list.filter((o) => o.batch_item_for_item_card_full && !done.has(String(o.item_id)));
@@ -226,10 +256,28 @@ async function main() {
       console.log(`\n[${n + 1}/${count}] ${offer.batch_item_for_item_card_full.name} (item ${offer.item_id})`);
       await saveProduct(page, offer);
     }
+  } catch (e) {
+    blocked = e instanceof BlockedError;
+    throw e;
   } finally {
-    if (opened) await page.close();
+    // Keep a tab we opened if it's blocked: the user solves the challenge there.
+    if (opened && !blocked) await page.close();
     // Do not close the browser: it is the user's Chrome. Just exit to drop the CDP connection.
   }
 }
 
-main().then(() => process.exit(0), (e) => { console.error('ERROR:', e.message); process.exit(1); });
+main().then(() => process.exit(0), async (e) => {
+  if (e instanceof BlockedError) {
+    // An API-level block leaves the tab looking normal: reload once so the challenge shows for the user.
+    if (activePage && e.kind === 'captcha' && !isChallengeUrl(activePage.url()))
+      await activePage.reload({ waitUntil: 'domcontentloaded' }).catch(() => {});
+    await activePage?.bringToFront().catch(() => {});
+    console.log(`BLOCKED: ${e.kind} ${e.url}`);
+    console.error(e.kind === 'captcha'
+      ? 'Shopee shows an anti-bot challenge. A person must solve it in the Chrome window (affiliate tab), then rerun.'
+      : 'Logged out of affiliate.shopee.vn. A person must log in in the Chrome window, then rerun.');
+    process.exit(3);
+  }
+  console.error('ERROR:', e.message);
+  process.exit(1);
+});

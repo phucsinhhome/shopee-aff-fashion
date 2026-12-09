@@ -9,9 +9,14 @@
 //        sends each product (video + caption preview) with Approve / Skip buttons, waits for the answers,
 //        then prints one line per folder:  APPROVED <folder> | REJECTED <folder> | NO_ANSWER <folder>
 //        and a last line APPROVAL_DONE. Exit code 0 even when nothing is approved; 1 on errors.
+//   node telegram.mjs alert [--timeout 1800] [--buttons "done=✅ Đã xong;stop=❌ Dừng"] "text"
+//        sends an alert with buttons and waits for one press. Prints ANSWER <key>, or ANSWER none on timeout.
 import { readFileSync, existsSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { randomBytes } from 'node:crypto';
+import dns from 'node:dns';
+
+dns.setDefaultResultOrder('ipv4first'); // IPv6 to api.telegram.org is flaky on some WSL setups
 
 const ROOT = resolve(import.meta.dirname, '../../../..');
 if (existsSync(join(ROOT, '.env'))) { try { process.loadEnvFile(join(ROOT, '.env')); } catch {} }
@@ -22,13 +27,27 @@ const MAX_VIDEO = 49 * 1024 * 1024; // Bot API upload limit is 50 MB
 
 function die(msg) { console.error(`ERROR: ${msg}`); process.exit(1); }
 
+// Every request has a timeout, so a dropped connection can't hang the script. Network errors are retried
+// (3 tries) except for getUpdates, whose callers loop anyway, and uploads. API errors (ok:false) are not retried.
 async function call(method, params = {}, form) {
-  const res = await fetch(`${API}/${method}`, form
-    ? { method: 'POST', body: form }
-    : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(params) });
-  const j = await res.json().catch(() => ({ ok: false, description: `HTTP ${res.status}` }));
-  if (!j.ok) throw new Error(`${method}: ${j.description}`);
-  return j.result;
+  const limit = method === 'getUpdates' ? ((params.timeout || 0) + 15) * 1000 : form ? 180000 : 20000;
+  const tries = method === 'getUpdates' || form ? 1 : 3;
+  for (let attempt = 1; ; attempt++) {
+    let res;
+    try {
+      res = await fetch(`${API}/${method}`, {
+        method: 'POST', signal: AbortSignal.timeout(limit),
+        ...(form ? { body: form } : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(params) }),
+      });
+    } catch (e) {
+      if (attempt >= tries) throw new Error(`${method}: ${e.message} ${e.cause?.code || ''}`.trim());
+      await new Promise((r) => setTimeout(r, 2000 * attempt));
+      continue;
+    }
+    const j = await res.json().catch(() => ({ ok: false, description: `HTTP ${res.status}` }));
+    if (!j.ok) throw new Error(`${method}: ${j.description}`);
+    return j.result;
+  }
 }
 
 const send = (text, extra = {}) => call('sendMessage', { chat_id: CHAT, text: text.slice(0, 4096), ...extra });
@@ -58,7 +77,11 @@ async function sendProduct(p, i, total, platforms, keyboard) {
 
 // Skip every update that arrived before this run, so old button presses can't approve anything.
 async function latestOffset() {
-  const u = await call('getUpdates', { offset: -1, timeout: 0 });
+  let u;
+  for (let i = 1; ; i++) {
+    try { u = await call('getUpdates', { offset: -1, timeout: 0 }); break; }
+    catch (e) { if (i >= 3 || /Conflict/.test(e.message)) throw e; await new Promise((r) => setTimeout(r, 2000 * i)); }
+  }
   return u.length ? u[u.length - 1].update_id + 1 : 0;
 }
 
@@ -108,6 +131,7 @@ async function ask(args) {
     try { updates = await call('getUpdates', { offset, timeout: wait, allowed_updates: ['callback_query'] }); }
     catch (e) { if (/Conflict/.test(e.message)) die(`${e.message} (another getUpdates poller or a webhook is active)`); console.error(e.message); await new Promise(r => setTimeout(r, 5000)); continue; }
     for (const u of updates) {
+      if (process.env.TG_DEBUG) console.error(`update ${u.update_id}: ${JSON.stringify(u.callback_query?.data ?? Object.keys(u))} chat=${u.callback_query?.message?.chat?.id}`);
       offset = u.update_id + 1;
       const q = u.callback_query;
       if (!q) continue;
@@ -119,6 +143,10 @@ async function ask(args) {
       else if (decision[+idx] !== undefined) await setDecision(+idx, yn === 'y');
     }
   }
+  const result = products.map((p, i) => ({ folder: p.folder, decision: decision[i] === true ? 'APPROVED' : decision[i] === false ? 'REJECTED' : 'NO_ANSWER' }));
+  if (opt.out) writeFileSync(opt.out, JSON.stringify({ run, platforms: opt.platforms, result }, null, 2));
+  for (const r of result) console.log(`${r.decision} ${r.folder}`);
+  console.log('APPROVAL_DONE'); // first, so the result is out even if the cleanup below fails
   // Confirm the consumed updates so they aren't delivered again.
   await call('getUpdates', { offset, timeout: 0 }).catch(() => {});
   if (allMsg) await call('editMessageReplyMarkup', { chat_id: CHAT, message_id: allMsg, reply_markup: { inline_keyboard: [] } }).catch(() => {});
@@ -129,10 +157,46 @@ async function ask(args) {
   const missing = decision.filter(d => d === null).length;
   await send(`Đã nhận: ${ok.length} sản phẩm sẽ được đăng` + (missing ? `, ${missing} không có trả lời (bỏ qua)` : '') + '.');
 
-  const result = products.map((p, i) => ({ folder: p.folder, decision: decision[i] === true ? 'APPROVED' : decision[i] === false ? 'REJECTED' : 'NO_ANSWER' }));
-  if (opt.out) writeFileSync(opt.out, JSON.stringify({ run, platforms: opt.platforms, result }, null, 2));
-  for (const r of result) console.log(`${r.decision} ${r.folder}`);
-  console.log('APPROVAL_DONE');
+}
+
+async function alert(args) {
+  let timeout = 1800, buttons = 'done=✅ Đã xử lý xong;stop=❌ Dừng';
+  const words = [];
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === '--timeout') timeout = Number(args[++i]);
+    else if (args[i] === '--buttons') buttons = args[++i];
+    else words.push(args[i]);
+  }
+  const text = words.join(' ') || await readStdin();
+  if (!text.trim()) die('alert needs a text');
+  const run = randomBytes(3).toString('hex');
+  const opts = buttons.split(';').map((b) => b.split('=')).filter(([k, l]) => k && l);
+  if (!opts.length || opts.some(([k]) => !/^[a-z0-9_-]{1,20}$/i.test(k))) die('bad --buttons, use "key=Label;key2=Label 2"');
+  let offset = await latestOffset();
+  const msg = await send(text, { reply_markup: { inline_keyboard: [opts.map(([k, l]) => ({ text: l, callback_data: `${run}:${k}` }))] } });
+  let answer = null;
+  const deadline = Date.now() + timeout * 1000;
+  while (!answer && Date.now() < deadline) {
+    const wait = Math.max(1, Math.min(30, Math.floor((deadline - Date.now()) / 1000)));
+    let updates;
+    try { updates = await call('getUpdates', { offset, timeout: wait, allowed_updates: ['callback_query'] }); }
+    catch (e) { if (/Conflict/.test(e.message)) die(e.message); console.error(`getUpdates: ${e.message} ${e.cause?.code || e.cause?.message || ""}`); await new Promise((r) => setTimeout(r, 5000)); continue; }
+    for (const u of updates) {
+      if (process.env.TG_DEBUG) console.error(`update ${u.update_id}: ${JSON.stringify(u.callback_query?.data ?? Object.keys(u))} chat=${u.callback_query?.message?.chat?.id}`);
+      offset = u.update_id + 1;
+      const q = u.callback_query;
+      if (!q) continue;
+      const [r, key] = String(q.data || '').split(':');
+      const valid = String(q.message?.chat?.id) === String(CHAT) && r === run && opts.some(([k]) => k === key);
+      await call('answerCallbackQuery', { callback_query_id: q.id, text: valid ? 'Đã nhận' : 'Nút này đã hết hạn' }).catch(() => {});
+      if (valid && !answer) answer = key;
+    }
+  }
+  console.log(`ANSWER ${answer || 'none'}`); // first, so the result is out even if the cleanup below fails
+  await call('getUpdates', { offset, timeout: 0 }).catch(() => {});
+  await call('editMessageReplyMarkup', { chat_id: CHAT, message_id: msg.message_id, reply_markup: { inline_keyboard: [] } }).catch(() => {});
+  const label = answer ? opts.find(([k]) => k === answer)[1] : '⏰ Hết giờ, không có trả lời';
+  await send(label, { reply_parameters: { message_id: msg.message_id } }).catch(() => {});
 }
 
 async function readStdin() {
@@ -163,8 +227,10 @@ try {
       console.log('SENT');
     } else if (cmd === 'ask') {
       await ask(rest);
+    } else if (cmd === 'alert') {
+      await alert(rest);
     } else {
-      die('usage: telegram.mjs check | chat-id | send "<text>" | ask [--platforms p] [--timeout s] [--out f] <folder>...');
+      die('usage: telegram.mjs check | chat-id | send "<text>" | ask [--platforms p] [--timeout s] [--out f] <folder>... | alert [--timeout s] [--buttons "k=Label;k2=Label"] "<text>"');
     }
   }
 } catch (e) { die(e.message); }

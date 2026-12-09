@@ -63,7 +63,7 @@ data/<code>_<product name, Windows-safe, ≤80 chars>/
 
 | Message | Fix |
 |---|---|
-| `Shopee CAPTCHA is showing…` | Ask the user to solve it in Chrome, then rerun |
-| `Not on affiliate site` / login redirect | Ask the user to log in to affiliate.shopee.vn in that Chrome |
+| `BLOCKED: captcha <url>` (exit code 3) | Shopee's anti-bot challenge or "try again later" page, seen in the tab or as an API answer such as `error 90309999`. The script leaves the affiliate tab on it, in front. Ask the user to solve it in Chrome, then rerun. Don't rerun before that: retries make it worse |
+| `BLOCKED: login <url>` (exit code 3) | Logged out. Ask the user to log in to affiliate.shopee.vn in that Chrome, then rerun |
 | `Offer list API failed` / `Link API failed` | The session expired or the API changed. Inspect the open affiliate tab's network traffic with the `chrome` MCP (`list_network_requests`) and update the script |
 | `connect ECONNREFUSED 127.0.0.1:9333` | Chrome isn't running with remote debugging. See step 1 |

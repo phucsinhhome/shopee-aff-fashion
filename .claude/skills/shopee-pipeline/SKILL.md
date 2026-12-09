@@ -43,6 +43,8 @@ If it fails (no `.env`, bad token, webhook set), say so in one line and fall bac
 chat only for step 4. Don't stop the run because of it.
 
 Optionally send a short progress line after steps 1 and 2 (`telegram.mjs send "…"`), e.g. `Đã render 3/3 video, chờ duyệt.`
+When a step needs the user to act on the computer (e.g. Shopee's anti-bot challenge in step 1), use `telegram.mjs alert`,
+which sends buttons and waits for the answer.
 
 ### Platform registry
 
@@ -60,7 +62,31 @@ Skip if `from` is `video`/`post` or `folders` is given.
 
 - Check Chrome first: `curl -s --max-time 3 http://127.0.0.1:9333/json/version`.
 - Launch `subagent_type: "product_picker"` (foreground) with: `count`, `keyword`, and the project root.
-- Read the `NEW_FOLDERS:` block from its report. If it's empty, report the error to the user and stop.
+- Read the `NEW_FOLDERS:` block from its report. If there's no `BLOCKED:` line and the block is empty, report the error to the user and stop.
+
+### Blocked by Shopee (anti-bot challenge or login)
+
+If the report has a `BLOCKED: captcha <url>` or `BLOCKED: login <url>` line, a person has to act in the automation Chrome.
+Don't retry and don't touch Shopee pages yourself: repeated attempts make the block last longer.
+
+1. Keep the folders already listed under `NEW_FOLDERS:`; they're fine.
+2. **Alert the user on Telegram** and wait for the answer (`run_in_background: true`; you're notified when it finishes, don't poll):
+   ```bash
+   $HOME/.local/opt/node/bin/node .claude/skills/shopee-pipeline/scripts/telegram.mjs alert --timeout 1800 \
+     --buttons "done=✅ Đã xử lý xong;stop=❌ Dừng pipeline" \
+     "⚠️ Shopee chặn bot khi lấy sản phẩm (<captcha: cần giải captcha | login: cần đăng nhập lại>).
+   Vào máy tính, mở cửa sổ Chrome tự động (tab affiliate.shopee.vn đang ở trang đó), xử lý xong rồi bấm ✅.
+   Đã lấy được <k>/<count> sản phẩm."
+   ```
+   Also tell the user in chat. Without Telegram (`check` failed at the start), ask with AskUserQuestion instead (done / stop).
+3. Read the `ANSWER` line:
+   - `done`: check passively with `$HOME/.local/opt/node/bin/node setup/check_logins.mjs` (it never opens Shopee pages).
+     If its Shopee lines are `OK`, relaunch `product_picker` for the **remaining** count (`count` − folders already saved).
+     If they still FAIL, alert again with the FAIL text.
+   - `stop` or `none` (no answer in 30 minutes): don't relaunch. Go on with the folders already saved, if any; otherwise
+     go to step 4 and report "stopped: Shopee blocked".
+4. At most **2 alert rounds** per run. If it's blocked a third time, stop step 1 and continue with what was saved.
+   Send `telegram.mjs send` with the outcome so the user knows what happened.
 
 ## 2. Make videos and posts: parallel `promo_video_maker` agents
 

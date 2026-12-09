@@ -24,6 +24,9 @@ Then do the skill's result check (step 4) on every new folder.
 
 Rules:
 - Never open shopee.vn product pages. If a CAPTCHA or login page appears, stop and report it. Don't try to bypass it.
+- **Blocked by Shopee:** if the grabber exits with code 3 and prints `BLOCKED: captcha <url>` or `BLOCKED: login <url>`,
+  don't rerun it, don't open or reload Shopee pages, and don't try to solve anything. Stop and report it (see below).
+  The orchestrator alerts the user and relaunches you once they've solved it.
 - Don't make videos or captions, and don't post anything. Other agents do that.
 
 Final report: end with exactly this block, one folder path per line, relative to the project root, listing only folders that passed the check:
@@ -36,3 +39,12 @@ data/<code>_<name>
 
 Put each product's name, affiliate link and media count above the block, plus any folder that failed the check and why.
 If nothing was grabbed, write `NEW_FOLDERS:` with no lines under it and give the error message.
+
+If the grabber was blocked, add this line **right above** `NEW_FOLDERS:`, copied from the grabber's output, and still list
+the folders it saved before the block:
+
+```
+BLOCKED: captcha https://shopee.vn/verify/captcha?...
+NEW_FOLDERS:
+data/<code>_<name>
+```

@@ -77,6 +77,9 @@ function buildProps(product, mediaUrl, copy) {
     accent: "#ee4d2d",
   };
   if (!images.length && has("video_01_thumb.jpg")) base.images = [mediaUrl("video_01_thumb.jpg")];
+  // Slides start at the second image: with fewer than 3 product images, use the variation images as slides too,
+  // so the video still has a slide section (and room for the selling points).
+  if (base.images.length < 3) base.images = [...base.images, ...variations.map((v) => v.image).slice(0, 4)];
   // Copy written by the agent overrides the generated text only (never media/links).
   const allowed = ["headline", "tagline", "sellingPoints", "cta", "accent", "sizes", "variantsTitle"];
   for (const k of allowed) if (copy[k] !== undefined && copy[k] !== "") base[k] = copy[k];

@@ -29,42 +29,48 @@ Read both text files first. Post their content **exactly**, trimmed of the trail
 1. `navigate_page` to `https://www.facebook.com/{{FB_PAGE_ID}}/reels/`.
    The direct `/reels/create` URL can leave the tab unreadable, so avoid it.
    **Note the newest reel's id first** (first tile link `/reel/<id>/…`), so you can spot the new one later.
-2. Click **Create reel**. A "Create reel" modal opens and shows "Loading...", then **"Add video or drag and drop"**.
+   If the tab says "You haven't created any reels yet.", note "none".
+2. Click **Create reel**. As of 2026-12-14 **no modal opens** and no file picker shows: the button only arms a hidden
+   page-level file input whose `accept` starts with `video/`. (An older flow opened a "Create reel" modal with
+   "Add video or drag and drop"; the script below handles both.) Don't keep clicking the button waiting for a modal.
 3. **Upload with the skill's script, not `mcp__chrome__upload_file`.** The MCP resolves paths in WSL, Chrome is on Windows,
    and both path styles end in "Your file can't be uploaded: promo.mp4". Run:
    ```bash
-   ~/.local/opt/node/bin/node .claude/skills/social-video-poster/scripts/set_video_file.mjs "data/<product>/output/promo.mp4"
+   ~/.local/opt/node/bin/node .claude/skills/social-video-poster/scripts/set_video_file.mjs "data/<product>/output/promo.mp4" "{{FB_PAGE_ID}}/reels"
    ```
-   Run it from the project root. It turns the relative path into `C:\...`, finds the newest facebook.com tab, and sets the dialog's video file input. It should print `ok … promo.mp4 (… bytes)`.
-4. The labels then go "Uploading video", then "Checking for copyrighted content", then **"Your reel is safe to publish!"**, which takes about 30 s.
+   Run it from the project root. It turns the relative path into `C:\...`, finds the newest tab whose URL contains the
+   second argument, and sets the video-only file input (the page's photo composer also has an input that accepts video;
+   the script skips it). It prints `ok … input_accept="video/…"`. `files=[]` can be normal: Facebook swaps the input once
+   it has read the file. Judge by the page, not by that list.
+4. Setting the file opens a **full-page editor** at `https://www.facebook.com/reels/create` with two steps, **Edit › Settings**.
+   The upload goes "Uploading 0%" → **"Your reel is safe to publish!"**, which takes about 30 s.
    Use `wait_for` on that text, max 90 s per call. Foreground `sleep` is blocked.
-5. Click **Next** (→ "Edit reel" with "Trim video"), then **Next** again (→ **"Reel settings"**, with "Save" and "Post"). That's exactly two Next clicks.
-   "Post" stays disabled for a moment while the step loads.
 
 ### 3. Caption and settings
 
-1. Click the textbox **"Describe your reel..."** and type the caption one line at a time with `type_text`.
-   Press `press_key Shift+Enter` between lines, twice for a blank line. Emojis type fine.
+1. The caption box is on the **Edit** step (next to "People", "Location", "Feeling/activity", "Choose cover", "Audio",
+   "Crop", "Closed captions" and "Next"). Click the textbox **"Describe your reel..."** and type the caption one line at a
+   time with `type_text`. Press `press_key Shift+Enter` between lines, twice for a blank line. Emojis type fine.
 2. End the hashtag line with a space, so a hashtag suggestion isn't inserted. Press `Escape` if a popup stays open.
 3. Read the box back via `evaluate_script` (its `innerText`) and compare it with the file, ignoring whitespace differences.
    If it differs, select all, delete and retype. At most 2 retries, then stop.
-4. **Leave all settings at their defaults.** As of 2026-12-05 the step shows:
-   - "Public — Anyone on or off Facebook"
-   - "Tag and collaborate"
+4. Click **Next** once → the **Settings** step. "Post" stays disabled for a moment while the step loads.
+5. **Leave all settings at their defaults.** As of 2026-12-14 the step shows:
+   - "Share", "Post audience Public"
    - "Add AI label" (off; keep it off, the video is motion graphics from product photos)
+   - "Add product", "Add to playlist"
+   - "Share to story Off"
+   - "Boost post" switch (off; keep it off)
    - "Remixing and use of original audio"
-   - "Share to groups"
-   - "Share to story: Off"
-   - "Boost reel" (off; keep it off)
-   - "Scheduling options: Publish now"
 
    There's no Instagram cross-post or branded-content option here. If one appears, leave it unticked.
-5. Take a screenshot of the final form, then click **Post** once. You'll see "Posting", then the alerts
-   "Your Post is successfully shared with EVERYONE" and "Your reel is being processed…".
+6. The buttons are "Save as draft", "Schedule" and "Post". Take a screenshot of the final form, then click **Post** once.
+   The tab goes back to `/{{FB_PAGE_ID}}/reels/` with the alerts "Your Post is successfully shared with EVERYONE" and
+   "Your post is being processed. We'll let you know when it's ready to view."
 
 ### 4. Find the Reel URL
 
-1. The reel shows up in the Reels tab only **about 2 minutes** after posting.
+1. The reel shows up in the Reels tab **1–2 minutes** after posting.
    Reload `https://www.facebook.com/{{FB_PAGE_ID}}/reels/` every 30–60 s, using `wait_for` with a timeout between reloads.
 2. Tile links look like `/reel/<id>/?s=fb_shorts_profile&stack_idx=0`. The new reel is the first tile with an id different from the one you noted, and 0 views.
    Open it: it shows the caption's first line plus "… See more", "View insights" and "Boost reel".

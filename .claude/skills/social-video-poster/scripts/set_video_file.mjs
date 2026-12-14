@@ -41,18 +41,26 @@ ws.onopen = async () => {
   try {
     const { result } = await send("Runtime.evaluate", {
       expression: `(() => {
-        const pick = (root) => [...root.querySelectorAll('input[type=file]')].find((i) => (i.accept || '').includes('video'));
+        // Prefer an input that takes only video (accept starts with "video"): the page's photo composer also has an
+        // input whose accept includes video/*, and setting that one opens the wrong flow. Then fall back to any video input.
+        const inputs = (root) => [...root.querySelectorAll('input[type=file]')];
+        const videoOnly = (root) => inputs(root).find((i) => (i.accept || '').trim().startsWith('video'));
+        const anyVideo = (root) => inputs(root).find((i) => (i.accept || '').includes('video'));
         const dialog = document.querySelector('[role=dialog]');
-        return (dialog && pick(dialog)) || pick(document);
+        return (dialog && videoOnly(dialog)) || videoOnly(document) || (dialog && anyVideo(dialog)) || anyVideo(document);
       })()`,
     });
     if (!result.objectId) throw new Error("no video file input found; is the upload dialog open?");
+    const acc = await send("Runtime.callFunctionOn", { objectId: result.objectId, functionDeclaration: "function() { return this.accept }", returnByValue: true });
     await send("DOM.setFileInputFiles", { files: [winPath], objectId: result.objectId });
-    const chk = await send("Runtime.evaluate", {
-      expression: `[...document.querySelectorAll('input[type=file]')].flatMap((i) => [...i.files].map((f) => f.name + ' (' + f.size + ' bytes)'))`,
+    // Facebook may replace the input as soon as it reads the file, so an empty list here doesn't mean the upload failed:
+    // the page itself shows whether it started (e.g. "Uploading", then "Your reel is safe to publish!").
+    const chk = await send("Runtime.callFunctionOn", {
+      objectId: result.objectId,
+      functionDeclaration: "function() { return [...(this.files || [])].map((f) => f.name + ' (' + f.size + ' bytes)') }",
       returnByValue: true,
     });
-    console.log(`ok tab="${tab.url.slice(0, 80)}" file="${winPath}" inputs=${JSON.stringify(chk.result.value)}`);
+    console.log(`ok tab="${tab.url.slice(0, 80)}" file="${winPath}" input_accept="${String(acc.result.value).slice(0, 40)}" files=${JSON.stringify(chk.result.value)}`);
   } catch (err) {
     console.error("ERR", err.message);
     process.exitCode = 1;

@@ -43,13 +43,19 @@ Read both text files first. Post their content **exactly**, trimmed of the trail
    the script skips it). It prints `ok … input_accept="video/…"`. `files=[]` can be normal: Facebook swaps the input once
    it has read the file. Judge by the page, not by that list.
 4. Setting the file opens a **full-page editor** at `https://www.facebook.com/reels/create` with two steps, **Edit › Settings**.
-   The upload goes "Uploading 0%" → **"Your reel is safe to publish!"**, which takes about 30 s.
-   Use `wait_for` on that text, max 90 s per call. Foreground `sleep` is blocked.
+   The upload goes "Uploading 0%" → (sometimes) "Checking for copyrighted content" → **"Your reel is safe to publish!"**,
+   which usually takes about 30 s. Use `wait_for` on the text "safe to publish" only, max 90 s per call (waiting on
+   "copyright" matches the checking message itself). Foreground `sleep` is blocked.
+   **If it stays on "Checking for copyrighted content"** (seen 2026-12-14: it never resolved for one of two reels): keep
+   waiting up to **10 minutes** while you type the caption. After that, if "Post" is enabled, post once anyway and add
+   `posted while copyright check pending` to the notes in `social_links.md`; that reel posted and played normally.
+   If "Post" is disabled, stop and report.
 
 ### 3. Caption and settings
 
 1. The caption box is on the **Edit** step (next to "People", "Location", "Feeling/activity", "Choose cover", "Audio",
-   "Crop", "Closed captions" and "Next"). Click the textbox **"Describe your reel..."** and type the caption one line at a
+   "Crop", "Closed captions", "Audio descriptions", "Text transcripts" and "Next"; the preview has "Replace media or drag
+   and drop", the duration and an "Add music" timeline. Leave all of these alone). Click the textbox **"Describe your reel..."** and type the caption one line at a
    time with `type_text`. Press `press_key Shift+Enter` between lines, twice for a blank line. Emojis type fine.
 2. End the hashtag line with a space, so a hashtag suggestion isn't inserted. Press `Escape` if a popup stays open.
 3. Read the box back via `evaluate_script` (its `innerText`) and compare it with the file, ignoring whitespace differences.
@@ -64,7 +70,7 @@ Read both text files first. Post their content **exactly**, trimmed of the trail
    - "Remixing and use of original audio"
 
    There's no Instagram cross-post or branded-content option here. If one appears, leave it unticked.
-6. The buttons are "Save as draft", "Schedule" and "Post". Take a screenshot of the final form, then click **Post** once.
+6. The buttons are "Save as draft" (icon only), "Schedule" and "Post". Take a screenshot of the final form, then click **Post** once.
    The tab goes back to `/{{FB_PAGE_ID}}/reels/` with the alerts "Your Post is successfully shared with EVERYONE" and
    "Your post is being processed. We'll let you know when it's ready to view."
 
@@ -73,7 +79,8 @@ Read both text files first. Post their content **exactly**, trimmed of the trail
 1. The reel shows up in the Reels tab **1–2 minutes** after posting.
    Reload `https://www.facebook.com/{{FB_PAGE_ID}}/reels/` every 30–60 s, using `wait_for` with a timeout between reloads.
 2. Tile links look like `/reel/<id>/?s=fb_shorts_profile&stack_idx=0`. The new reel is the first tile with an id different from the one you noted, and 0 views.
-   Open it: it shows the caption's first line plus "… See more", "View insights" and "Boost reel".
+   Open it. The reel viewer also loads the next, unrelated reel in the snapshot: use the right-hand panel, which holds
+   "View insights" and the "Comment as {{FB_PAGE_NAME}}" box. It shows the caption's first line plus "… See more", "View insights" and "Boost reel".
    Record `https://www.facebook.com/reel/<id>`. The "View insights" link holds a separate post/content id, which is worth noting.
 3. If it isn't there after about 5 minutes, check notifications.
    **Don't post again.** Check notifications / Professional dashboard → Content if needed.
@@ -86,7 +93,8 @@ Read both text files first. Post their content **exactly**, trimmed of the trail
    For a line break inside the comment, use `Shift+Enter`, because a plain `Enter` sends it.
 3. Confirm the comment appears under the page name and that the link is intact.
    Facebook may turn the link into a preview card, which is fine.
-   You'll see the alert "Your comment was submitted". The comment is an `article` labelled "Comment by {{FB_PAGE_NAME}} …".
+   Use `wait_for` on the alert **"Your comment was submitted"**. The comment is an `article` whose aria-label is
+   "Comment by {{FB_PAGE_NAME}} …"; that is not page text, so `wait_for` on it times out. Check it in a snapshot instead.
 4. Get the comment link: the comment's timestamp (e.g. "1m") links to `…/reel/<id>/?comment_id=…`.
    Read its `href` via `snapshot` or `evaluate_script`. If you can't get it, record the reel URL plus `(comment posted)` and explain in notes.
 

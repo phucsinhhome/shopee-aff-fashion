@@ -15,8 +15,9 @@ Inputs, from `<product>/output/`:
 - `promo.mp4`
 - `facebook_caption.md`
 - `facebook_comment.md`
+- `music.json` (optional): suggested trending `songs` (title, artist), plus `mood` and fallback `queries` (step 3.4)
 
-Read both text files first. Post their content **exactly**, trimmed of the trailing newline.
+Read the text files first. Post their content **exactly**, trimmed of the trailing newline.
 
 ### 1. Act as the page
 
@@ -55,13 +56,30 @@ Read both text files first. Post their content **exactly**, trimmed of the trail
 
 1. The caption box is on the **Edit** step (next to "People", "Location", "Feeling/activity", "Choose cover", "Audio",
    "Crop", "Closed captions", "Audio descriptions", "Text transcripts" and "Next"; the preview has "Replace media or drag
-   and drop", the duration and an "Add music" timeline. Leave all of these alone). Click the textbox **"Describe your reel..."** and type the caption one line at a
+   and drop", the duration and an "Add music" timeline. Only "Audio" / "Add music" is used, in step 4; leave the rest alone). Click the textbox **"Describe your reel..."** and type the caption one line at a
    time with `type_text`. Press `press_key Shift+Enter` between lines, twice for a blank line. Emojis type fine.
 2. End the hashtag line with a space, so a hashtag suggestion isn't inserted. Press `Escape` if a popup stays open.
 3. Read the box back via `evaluate_script` (its `innerText`) and compare it with the file, ignoring whitespace differences.
    If it differs, select all, delete and retype. At most 2 retries, then stop.
-4. Click **Next** once → the **Settings** step. "Post" stays disabled for a moment while the step loads.
-5. **Leave all settings at their defaults.** As of 2026-12-14 the step shows:
+4. **Add music** with Facebook's "Add music", from `music.json` (still on the Edit step). The video is silent on purpose;
+   never upload an audio file.
+   1. Click **"Audio"** on the Edit step. The left column becomes: `Back`, title "Audio", a textbox **"Search for audio"**,
+      one tab **"For you"**, a track list and a **"Done"** button.
+   2. Each track row is one button labelled `"<title> <artist> · <N> reels · <duration> [Royalty-free] Play or pause …"`;
+      the inner `Play or pause …` button only previews. Typing in the search box filters the list after 2–3 s (no submit
+      button, no "no results" message: it shows loose matches instead).
+   3. For each song in `music.json`'s `songs`, in order: clear the box, type `<title> <artist>`, and take the first row
+      whose label contains **both** the title and the artist (ignore case and accents). If none matches, try the next song.
+      As a Page, the library may hold only royalty-free tracks (seen 2026-12-14), so commercial hits are often missing.
+   4. No song found: search `queries` in order and take the first row that fits `mood`.
+      Without `music.json`, search `nhạc trend` and take the top row.
+   5. Click the **row** (not its play button), then **Done**. The timeline's "Add music" becomes an audio strip with the
+      title and artist, `Change volume`, `Change audio` (start-point slider) and `Delete audio`. Keep the default start
+      point and volume. Check the caption is unchanged (screenshot).
+   6. **Music never blocks the post.** If the panel doesn't open or adding fails twice, click `Back`/`Escape`, check the
+      caption, and go on without music. Note `no music: <reason>`.
+5. Click **Next** once → the **Settings** step. "Post" stays disabled for a moment while the step loads.
+6. **Leave all settings at their defaults.** As of 2026-12-14 the step shows:
    - "Share", "Post audience Public"
    - "Add AI label" (off; keep it off, the video is motion graphics from product photos)
    - "Add product", "Add to playlist"
@@ -70,7 +88,7 @@ Read both text files first. Post their content **exactly**, trimmed of the trail
    - "Remixing and use of original audio"
 
    There's no Instagram cross-post or branded-content option here. If one appears, leave it unticked.
-6. The buttons are "Save as draft" (icon only), "Schedule" and "Post". Take a screenshot of the final form, then click **Post** once.
+7. The buttons are "Save as draft" (icon only), "Schedule" and "Post". Take a screenshot of the final form, then click **Post** once.
    The tab goes back to `/{{FB_PAGE_ID}}/reels/` with the alerts "Your Post is successfully shared with EVERYONE" and
    "Your post is being processed. We'll let you know when it's ready to view."
 
@@ -101,6 +119,9 @@ Read both text files first. Post their content **exactly**, trimmed of the trail
 ### 6. Record
 
 Write or replace the `facebook` row in `<product>/output/social_links.md`, using the format in `SKILL.md`.
+In `notes`, add the music: `music: <title> — <artist> (suggested song)`, `music: <title> — <artist> (fallback "<query>")`,
+or `no music: <reason>`. If Facebook shows a copyright notice (audio muted, Reel blocked or limited), quote it in the notes
+and in your report. Don't repost or edit the Reel because of it.
 The time is local time, from `date -Iseconds`. Then go on to the next product.
 
 ## Failure handling

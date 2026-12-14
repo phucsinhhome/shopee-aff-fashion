@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Check the 4 social post files of one or more product folders.
+# Check the 4 social post files and the music suggestion (music.json) of one or more product folders.
 # Usage: bash check_social.sh "<product folder>" ["<product folder>" ...]
 fail=0
 for dir in "$@"; do
@@ -25,5 +25,19 @@ for dir in "$@"; do
     [ -n "$bad" ] && probs+=("banned: $bad")
     if [ ${#probs[@]} -eq 0 ]; then echo "  ok   $f.md ($len chars, $tags tags)"; else echo "  FAIL $f.md: ${probs[*]}"; fail=1; fi
   done
+  # Music suggestion for the poster (searched in Facebook's "Add music"; the video itself is silent).
+  m="$out/music.json"
+  if [ ! -s "$m" ]; then echo "  FAIL music.json missing or empty"; fail=1
+  elif mres=$(python3 -c 'import json,sys
+d=json.load(open(sys.argv[1]))
+assert isinstance(d.get("mood"),str) and d["mood"].strip(), "mood missing"
+songs=d.get("songs")
+assert isinstance(songs,list) and 1<=len(songs)<=4, "songs must be a list of 1-4 items"
+for x in songs:
+    assert isinstance(x,dict) and str(x.get("title","")).strip() and str(x.get("artist","")).strip(), "each song needs title and artist"
+q=d.get("queries")
+assert isinstance(q,list) and 1<=len(q)<=4 and all(isinstance(x,str) and x.strip() for x in q), "queries must be 1-4 non-empty strings"
+print(len(songs), "songs, first:", songs[0]["title"].strip()[:30], "-", songs[0]["artist"].strip()[:20])' "$m" 2>&1); then echo "  ok   music.json ($mres)"
+  else echo "  FAIL music.json: $(tail -1 <<<"$mres")"; fail=1; fi
 done
 exit $fail

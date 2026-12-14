@@ -24,7 +24,7 @@ for d in data/*/; do [ -f "$d/product.json" ] && { [ -f "$d/output/promo.mp4" ] 
 Default: the TODO folders. Redo DONE folders only when the user asks.
 
 **Captions only** (the user asks just for captions/comments, or the video exists but the 4 social files don't):
-skip section 2 and per-product steps 2–4. Do per-product step 1 (read the data) and step 5 yourself. It's text only, so no subagents are needed.
+skip section 2 and per-product steps 2–4. Do per-product step 1 (read the data), step 5 and step 6 yourself. It's text only, so no subagents are needed.
 Check for missing files with `ls "<folder>"/output/{facebook,tiktok}_{caption,comment}.md`.
 
 ## 2. Prepare once (main session, before any render)
@@ -84,6 +84,27 @@ If Chrome fails with `libnss3.so`/`libnspr4.so` missing, ask the user to run
    bash .claude/skills/shopee-promo-video/check_social.sh "data/<product folder>"
    ```
    Fix every FAIL and run it again until all 4 files show `ok`.
+6. Suggest music in `output/music.json`. The video itself stays silent: the poster searches these songs with Facebook's
+   "Add music" when it posts, so never put audio files into the render.
+   ```json
+   {
+     "mood": "short Vietnamese mood, e.g. 'tươi vui, năng động'",
+     "songs": [
+       { "title": "exact song title", "artist": "exact artist name" }
+     ],
+     "queries": ["1–4 fallback search terms, e.g. 'nhạc trend', 'lofi chill'"]
+   }
+   ```
+   Rules:
+   - `songs`: 2–4 songs that are **trending on Reels/TikTok right now** and fit the product and its audience: bright,
+     upbeat songs for young casual wear; soft, chill or acoustic songs for elegant dresses, gifts for mom, autumn-winter
+     sets and care products. Best first. Use exact titles and artists as they appear on the platforms.
+   - If a web search tool is available, do **one** search per run for what is trending now (e.g.
+     "nhạc trend reels tiktok tháng <month> <year>") and reuse the result for all your products. Otherwise use what you know.
+   - Facebook Pages often get only royalty-free tracks in "Add music", so commercial hits may not be found. Make at least
+     one of the songs a popular royalty-free track that many Reels use, and keep `queries` useful as the last fallback.
+   - Vary the songs across products in a run when several fit.
+   Run `check_social.sh` again: it also checks `music.json`.
 
 ## 4. Report
 

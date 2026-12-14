@@ -39,7 +39,8 @@ Read the text files first. Post their content **exactly**, trimmed of the traili
    ```bash
    ~/.local/opt/node/bin/node .claude/skills/social-video-poster/scripts/set_video_file.mjs "data/<product>/output/promo.mp4" "{{FB_PAGE_ID}}/reels"
    ```
-   Run it from the project root. It turns the relative path into `C:\...`, finds the newest tab whose URL contains the
+   Run it from the project root, **right after clicking Create reel in your own tab** (the user may have another tab on
+   the same URL; the script takes the most recently active one). It turns the relative path into `C:\...`, finds the newest tab whose URL contains the
    second argument, and sets the video-only file input (the page's photo composer also has an input that accepts video;
    the script skips it). It prints `ok … input_accept="video/…"`. `files=[]` can be normal: Facebook swaps the input once
    it has read the file. Judge by the page, not by that list.
@@ -64,13 +65,17 @@ Read the text files first. Post their content **exactly**, trimmed of the traili
 4. **Add music** with Facebook's "Add music", from `music.json` (still on the Edit step). The video is silent on purpose;
    never upload an audio file.
    1. Click **"Audio"** on the Edit step. The left column becomes: `Back`, title "Audio", a textbox **"Search for audio"**,
-      one tab **"For you"**, a track list and a **"Done"** button.
+      tabs **"For you"** and **"New releases"**, a track list and a **"Done"** button. The list first shows "Loading..."
+      placeholders; the search box appears after a few seconds.
    2. Each track row is one button labelled `"<title> <artist> · <N> reels · <duration> [Royalty-free] Play or pause …"`;
-      the inner `Play or pause …` button only previews. Typing in the search box filters the list after 2–3 s (no submit
-      button, no "no results" message: it shows loose matches instead).
+      the inner `Play or pause …` button only previews. The library has **both commercial hits and royalty-free tracks**
+      (2026-12-14: "Golden" by HUNTR/X was found and used). Typing in the search box updates the list, but results can
+      take **up to ~12 s**, with an empty list meanwhile (no submit button, no "no results" message). After typing,
+      `wait_for` the text `reels ·` (timeout 15 s) before judging a search; never conclude "not found" from an empty list.
    3. For each song in `music.json`'s `songs`, in order: clear the box, type `<title> <artist>`, and take the first row
-      whose label contains **both** the title and the artist (ignore case and accents). If none matches, try the next song.
-      As a Page, the library may hold only royalty-free tracks (seen 2026-12-14), so commercial hits are often missing.
+      whose label contains **both** the title and the artist (ignore case and accents; the artist may be one of several
+      listed, e.g. "Golden HUNTR/X, EJAE, AUDREY NUNA, …"). Prefer the original over covers, remixes and other-language
+      versions. If none matches, try the next song.
    4. No song found: search `queries` in order and take the first row that fits `mood`.
       Without `music.json`, search `nhạc trend` and take the top row.
    5. Click the **row** (not its play button), then **Done**. The timeline's "Add music" becomes an audio strip with the
@@ -105,7 +110,9 @@ Read the text files first. Post their content **exactly**, trimmed of the traili
 
 ### 5. Add the first comment, as the page
 
-1. On the reel's page the panel shows "No comments yet". The textbox must read **"Comment as {{FB_PAGE_NAME}}"**.
+1. On the reel's page the comment panel may not open by itself (2026-12-14: only the player showed). Then click the
+   reel's own **"Comment"** button (the first one, under our caption; the next, unrelated reel's buttons are also in
+   the snapshot). The panel shows "No comments yet". The textbox must read **"Comment as {{FB_PAGE_NAME}}"**.
    If it shows a different name, use the **"Switch to a different profile or Page"** button next to it.
 2. Type the content of `facebook_comment.md` into the comment box and press `Enter`.
    For a line break inside the comment, use `Shift+Enter`, because a plain `Enter` sends it.

@@ -101,8 +101,9 @@ If Chrome fails with `libnss3.so`/`libnspr4.so` missing, ask the user to run
      sets and care products. Best first. Use exact titles and artists as they appear on the platforms.
    - If a web search tool is available, do **one** search per run for what is trending now (e.g.
      "nhạc trend reels tiktok tháng <month> <year>") and reuse the result for all your products. Otherwise use what you know.
-   - Facebook Pages often get only royalty-free tracks in "Add music", so commercial hits may not be found. Make at least
-     one of the songs a popular royalty-free track that many Reels use, and keep `queries` useful as the last fallback.
+   - Facebook's "Add music" has commercial hits (e.g. "Golden" by HUNTR/X was found on 2026-12-14) and royalty-free
+     tracks. Not every song is licensed there, so make the last song a popular royalty-free track as a backup, and keep
+     `queries` useful as the final fallback.
    - Vary the songs across products in a run when several fit.
    Run `check_social.sh` again: it also checks `music.json`.
 

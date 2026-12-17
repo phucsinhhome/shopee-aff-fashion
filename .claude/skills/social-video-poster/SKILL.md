@@ -15,6 +15,7 @@ Posting is public and hard to undo. Follow these rules every time.
 |---|---|
 | `promo.mp4` | the video |
 | `facebook_caption.md` / `facebook_comment.md` | Facebook caption / first comment |
+| `cover.jpg` | the Reel's cover image. The poster agent picks the best image in `media/` and makes this file; if it already exists, it's used as is |
 | `tiktok_caption.md` / `tiktok_comment.md` | TikTok (not set up yet) |
 | `social_links.md` | **written by this skill**: one row per platform |
 
@@ -48,6 +49,8 @@ for d in data/*/; do o="$d/output"; [ -f "$o/promo.mp4" ] || continue
    - Run **one agent at a time**, because they share the same browser session.
    - Give it the exact product folder paths, processed in order.
    - Tell it the confirmation is already done.
+   - If the user named a cover image for a product, make it first with `scripts/make_cover.mjs "data/<product>" "<file in media/>"`
+     (it replaces `output/cover.jpg`). Otherwise the agent chooses.
 5. **Check its report:** read each `output/social_links.md` and open the post URL with the chrome MCP (`navigate_page` + `take_screenshot`) to confirm the reel and the comment are live.
 6. **Report:** list each product with its post link, comment link and any problems.
    Remind the user that the Chrome profile may still be switched into the {{FB_PAGE_NAME}} page.

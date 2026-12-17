@@ -6,7 +6,7 @@ Browser: the `chrome` MCP server (`mcp__chrome__*` tools). It drives the "{{CHRO
 Load the tools in one ToolSearch call:
 `select:mcp__chrome__list_pages,mcp__chrome__new_page,mcp__chrome__select_page,mcp__chrome__navigate_page,mcp__chrome__take_snapshot,mcp__chrome__take_screenshot,mcp__chrome__click,mcp__chrome__fill,mcp__chrome__type_text,mcp__chrome__press_key,mcp__chrome__upload_file,mcp__chrome__wait_for,mcp__chrome__evaluate_script,mcp__chrome__close_page`
 
-Work in **one new tab** (`new_page`) and close it at the end. Never close the user's other tabs.
+Work in **one new tab** (`new_page`) and close it at the end (step 7), also when you stop early. Never close the user's other tabs.
 Prefer `take_snapshot`, which gives element uids, for finding elements, and `take_screenshot` to see the state.
 
 ## Per product
@@ -16,8 +16,29 @@ Inputs, from `<product>/output/`:
 - `facebook_caption.md`
 - `facebook_comment.md`
 - `music.json` (optional): suggested trending `songs` (title, artist), plus `mood` and fallback `queries` (step 3.4)
+- `cover.jpg` (you make it, below): the Reel's cover image
 
 Read the text files first. Post their content **exactly**, trimmed of the trailing newline.
+
+### 0. Choose the cover image
+
+Every reel gets a cover you chose. Facebook's default is the video's first frame, which is a blurry mid-animation background.
+Do this before opening Facebook.
+
+1. If `output/cover.jpg` already exists, the user or an earlier try made it: look at it, use it, and go to step 1.
+2. Look at the candidates in `<product>/media/` with Read: all `image_*.jpg`, and the first 4–6 `variation_*.jpg`.
+   Pick **one** that would make someone stop scrolling. In order of importance:
+   - the product is clear, large and fully in frame, and is the item the caption sells
+   - worn by a model, or a clean single product shot; not a collage, size chart, or banner full of text
+   - sharp and bright, with no big watermark, and nothing important at the very edges
+   - for lingerie and sleepwear, the most modest image (product-only if there is one)
+
+   If every image is a collage or banner, take the one with the least text.
+3. Make the 9:16 cover from it (the whole image over a blurred copy of itself):
+   ```bash
+   ~/.local/opt/node/bin/node .claude/skills/social-video-poster/scripts/make_cover.mjs "data/<product>" "<file name in media/>"
+   ```
+   It writes `output/cover.jpg`. Check it with Read. If it looks bad, pick another image and run it again, at most twice.
 
 ### 1. Act as the page
 
@@ -31,19 +52,17 @@ Read the text files first. Post their content **exactly**, trimmed of the traili
    The direct `/reels/create` URL can leave the tab unreadable, so avoid it.
    **Note the newest reel's id first** (first tile link `/reel/<id>/…`), so you can spot the new one later.
    If the tab says "You haven't created any reels yet.", note "none".
-2. Click **Create reel**. As of 2026-12-14 **no modal opens** and no file picker shows: the button only arms a hidden
-   page-level file input whose `accept` starts with `video/`. (An older flow opened a "Create reel" modal with
-   "Add video or drag and drop"; the script below handles both.) Don't keep clicking the button waiting for a modal.
+2. **Don't click "Create reel" yourself.** A normal click opens a Windows "Open" file picker that you can't see from the
+   page and that stays on the user's screen after the upload. The script in the next step clicks the button and intercepts the picker.
 3. **Upload with the skill's script, not `mcp__chrome__upload_file`.** The MCP resolves paths in WSL, Chrome is on Windows,
-   and both path styles end in "Your file can't be uploaded: promo.mp4". Run:
+   and both path styles end in "Your file can't be uploaded: promo.mp4". From the project root, with your Reels tab open
+   and loaded (the script takes the most recently active tab whose URL contains the second argument), run:
    ```bash
-   ~/.local/opt/node/bin/node .claude/skills/social-video-poster/scripts/set_video_file.mjs "data/<product>/output/promo.mp4" "{{FB_PAGE_ID}}/reels"
+   ~/.local/opt/node/bin/node .claude/skills/social-video-poster/scripts/set_video_file.mjs "data/<product>/output/promo.mp4" "{{FB_PAGE_ID}}/reels" --click "Create reel"
    ```
-   Run it from the project root, **right after clicking Create reel in your own tab** (the user may have another tab on
-   the same URL; the script takes the most recently active one). It turns the relative path into `C:\...`, finds the newest tab whose URL contains the
-   second argument, and sets the video-only file input (the page's photo composer also has an input that accepts video;
-   the script skips it). It prints `ok … input_accept="video/…"`. `files=[]` can be normal: Facebook swaps the input once
-   it has read the file. Judge by the page, not by that list.
+   It prints `file picker intercepted`, then `ok … input_accept="video/…"`. `files=[]` can be normal: Facebook swaps the
+   input once it has read the file. Judge by the page, not by that list.
+   If it says `expected 1 "Create reel" button, found 0`, the page is still loading: wait for the button and run it again.
 4. Setting the file opens a **full-page editor** at `https://www.facebook.com/reels/create` with two steps, **Edit › Settings**.
    The upload goes "Uploading 0%" → (sometimes) "Checking for copyrighted content" → **"Your reel is safe to publish!"**,
    which usually takes about 30 s. Use `wait_for` on the text "safe to publish" only, max 90 s per call (waiting on
@@ -57,7 +76,7 @@ Read the text files first. Post their content **exactly**, trimmed of the traili
 
 1. The caption box is on the **Edit** step (next to "People", "Location", "Feeling/activity", "Choose cover", "Audio",
    "Crop", "Closed captions", "Audio descriptions", "Text transcripts" and "Next"; the preview has "Replace media or drag
-   and drop", the duration and an "Add music" timeline. Only "Audio" / "Add music" is used, in step 4; leave the rest alone). Click the textbox **"Describe your reel..."** and type the caption one line at a
+   and drop", the duration and an "Add music" timeline. Only "Audio" / "Add music" (step 4) and "Choose cover" (step 5) are used; leave the rest alone). Click the textbox **"Describe your reel..."** and type the caption one line at a
    time with `type_text`. Press `press_key Shift+Enter` between lines, twice for a blank line. Emojis type fine.
 2. End the hashtag line with a space, so a hashtag suggestion isn't inserted. Press `Escape` if a popup stays open.
 3. Read the box back via `evaluate_script` (its `innerText`) and compare it with the file, ignoring whitespace differences.
@@ -83,8 +102,22 @@ Read the text files first. Post their content **exactly**, trimmed of the traili
       point and volume. Check the caption is unchanged (screenshot).
    6. **Music never blocks the post.** If the panel doesn't open or adding fails twice, click `Back`/`Escape`, check the
       caption, and go on without music. Note `no music: <reason>`.
-5. Click **Next** once → the **Settings** step. "Post" stays disabled for a moment while the step loads.
-6. **Leave all settings at their defaults.** As of 2026-12-14 the step shows:
+5. **Set the cover** to the `cover.jpg` from step 0 (still on the Edit step).
+   1. Click **"Choose cover"** on the video tile under "Uploaded media". A dialog **"Choose a thumbnail"** opens, with a frame
+      slider, **"Upload"** and **"Save"**. Don't click "Upload" (a normal click opens a Windows file picker that stays open). With the dialog open, run:
+      ```bash
+      ~/.local/opt/node/bin/node .claude/skills/social-video-poster/scripts/set_video_file.mjs "data/<product>/output/cover.jpg" "reels/create"
+      ```
+      It prints `ok … input_accept=".png,.jpg,.jpeg"`.
+   2. The dialog **closes by itself** within a few seconds and the cover is applied; there's no "Save" to click (seen 2026-12-17).
+      If it's still open after 10 s and "Save" is enabled, click "Save".
+   3. Take a screenshot: the tile marked "Cover" must show your image, and the caption and music must be unchanged.
+      The big Preview keeps playing the video; that's normal.
+   4. If it fails twice, use a video frame instead: in the dialog, move the slider "Scrub through video timeline" (0–1000;
+      focus it and use the arrow keys) to a sharp frame that shows the product, click "Save", and note `cover: video frame (<reason>)`.
+      If that fails too, close the dialog, post with the default cover and note `cover: default (<reason>)`.
+6. Click **Next** once → the **Settings** step. "Post" stays disabled for a moment while the step loads.
+7. **Leave all settings at their defaults.** As of 2026-12-14 the step shows:
    - "Share", "Post audience Public"
    - "Add AI label" (off; keep it off, the video is motion graphics from product photos)
    - "Add product", "Add to playlist"
@@ -93,7 +126,7 @@ Read the text files first. Post their content **exactly**, trimmed of the traili
    - "Remixing and use of original audio"
 
    There's no Instagram cross-post or branded-content option here. If one appears, leave it unticked.
-7. The buttons are "Save as draft" (icon only), "Schedule" and "Post". Take a screenshot of the final form, then click **Post** once.
+8. The buttons are "Save as draft" (icon only), "Schedule" and "Post". Take a screenshot of the final form, then click **Post** once.
    The tab goes back to `/{{FB_PAGE_ID}}/reels/` with the alerts "Your Post is successfully shared with EVERYONE" and
    "Your post is being processed. We'll let you know when it's ready to view."
 
@@ -127,9 +160,20 @@ Read the text files first. Post their content **exactly**, trimmed of the traili
 
 Write or replace the `facebook` row in `<product>/output/social_links.md`, using the format in `SKILL.md`.
 In `notes`, add the music: `music: <title> — <artist> (suggested song)`, `music: <title> — <artist> (fallback "<query>")`,
-or `no music: <reason>`. If Facebook shows a copyright notice (audio muted, Reel blocked or limited), quote it in the notes
+or `no music: <reason>`. Also add the cover: `cover: <file name in media/>` (or the fallback note from step 3.5). If Facebook shows a copyright notice (audio muted, Reel blocked or limited), quote it in the notes
 and in your report. Don't repost or edit the Reel because of it.
 The time is local time, from `date -Iseconds`. Then go on to the next product.
+
+### 7. Clean up (after the last product, and whenever you stop early)
+
+1. Close any leftover Windows file picker. It only touches pickers owned by the automation Chrome:
+   ```bash
+   ~/.local/opt/node/bin/node .claude/skills/social-video-poster/scripts/close_file_pickers.mjs
+   ```
+   It should print `ok closed=0 left=0`. If `closed` isn't 0, something opened a picker: say so in your report.
+   If it prints `ERR` or `left` isn't 0, tell the user that a file window may still be open.
+2. Close your own tab with `close_page`. Exception: if you stopped on a login, checkpoint or CAPTCHA screen, leave that tab
+   open for the user.
 
 ## Failure handling
 

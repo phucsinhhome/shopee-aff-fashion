@@ -1,21 +1,29 @@
 // Put a local video into the open upload dialog's <input type=file accept=video…> via CDP.
+// With a .jpg/.png file it sets the Reel cover instead: the image-only input of the open "Choose a thumbnail" dialog.
 //
 // Needed because chrome-devtools-mcp's upload_file resolves paths in WSL, but Chrome
 // runs on Windows and needs a Windows path. This sends DOM.setFileInputFiles directly.
 //
 // Usage (from the project root):
 //   ~/.local/opt/node/bin/node .claude/skills/social-video-poster/scripts/set_video_file.mjs "data/<product>/output/promo.mp4" [tab-url-substring]
+// Add --click "Create reel" to have the script click that button itself. It intercepts the file picker the button opens,
+// so no Windows "Open" window appears (one opened by a normal click stays on the user's screen after the upload).
 // The path may be relative, /mnt/c/... or C:\....
 // tab-url-substring defaults to "facebook.com". The newest matching tab is used.
 
 import path from "node:path";
 
 const CDP = process.env.CDP_URL || "http://127.0.0.1:9333";
-const [input, match = "facebook.com"] = process.argv.slice(2);
-if (!input) { console.error("usage: set_video_file.mjs <mp4 path> [tab-url-substring]"); process.exit(2); }
+const args = process.argv.slice(2);
+const clickAt = args.indexOf("--click");
+const clickLabel = clickAt >= 0 ? args.splice(clickAt, 2)[1] : "";
+if (clickAt >= 0 && !clickLabel) { console.error("--click needs a button label"); process.exit(2); }
+const [input, match = "facebook.com"] = args;
+if (!input) { console.error("usage: set_video_file.mjs <mp4 or jpg/png path> [tab-url-substring] [--click <button label>]"); process.exit(2); }
 
 // Relative paths (e.g. "data/<product>/output/promo.mp4" from the project root) are resolved against the current directory.
 const isWin = /^[A-Za-z]:[\\/]/.test(input);
+const isImage = /\.(jpe?g|png)$/i.test(input);
 const abs = isWin ? input : path.resolve(input);
 const winPath = abs.startsWith("/mnt/")
   ? abs.replace(/^\/mnt\/([a-z])\//, (_, d) => `${d.toUpperCase()}:\\`).replace(/\//g, "\\")
@@ -32,15 +40,47 @@ const send = (method, params = {}) => new Promise((res, rej) => {
   const i = ++id; pending.set(i, { res, rej });
   ws.send(JSON.stringify({ id: i, method, params }));
 });
+let onChooser;
+const chooser = new Promise((res) => { onChooser = res; });
 ws.onmessage = (e) => {
   const m = JSON.parse(e.data);
+  if (m.method === "Page.fileChooserOpened") onChooser(m.params);
   const p = m.id && pending.get(m.id);
   if (p) { pending.delete(m.id); m.error ? p.rej(new Error(JSON.stringify(m.error))) : p.res(m.result); }
 };
 ws.onopen = async () => {
   try {
+    if (clickLabel) {
+      // Interception lasts until this connection closes, so the page's own file pickers work normally afterwards.
+      await send("Page.enable");
+      await send("Page.setInterceptFileChooserDialog", { enabled: true });
+      const clicked = await send("Runtime.evaluate", {
+        userGesture: true, // without it Chrome ignores the page's request for a file picker
+        returnByValue: true,
+        expression: `(() => {
+          const want = ${JSON.stringify(clickLabel)};
+          const hits = [...document.querySelectorAll('[role=button], button')]
+            .filter((b) => b.getClientRects().length && (b.getAttribute('aria-label') || b.innerText || '').trim() === want);
+          if (hits.length === 1) hits[0].click();
+          return hits.length;
+        })()`,
+      });
+      if (clicked.result.value !== 1) throw new Error(`expected 1 "${clickLabel}" button, found ${clicked.result.value}; nothing clicked`);
+      // No picker within 5 s is fine: the older flow opens a modal instead, and its input is found below.
+      const opened = await Promise.race([chooser, new Promise((res) => setTimeout(res, 5000))]);
+      console.log(opened ? "file picker intercepted" : "no file picker requested");
+    }
     const { result } = await send("Runtime.evaluate", {
-      expression: `(() => {
+      expression: isImage ? `(() => {
+        // Only the thumbnail dialog's own input (accept ".png,.jpg,.jpeg"). The page's "Add cover photo" input
+        // (accept "image/*,...") changes the page's banner, so there is no fallback to other image inputs.
+        const title = [...document.querySelectorAll('h2')].find((h) => h.textContent.trim() === 'Choose a thumbnail');
+        const isCover = (i) => /^\\.(png|jpe?g)/.test((i.accept || '').trim());
+        for (let el = title; el && el !== document.body; el = el.parentElement) {
+          const hit = [...el.querySelectorAll('input[type=file]')].find(isCover);
+          if (hit) return hit;
+        }
+      })()` : `(() => {
         // Prefer an input that takes only video (accept starts with "video"): the page's photo composer also has an
         // input whose accept includes video/*, and setting that one opens the wrong flow. Then fall back to any video input.
         const inputs = (root) => [...root.querySelectorAll('input[type=file]')];
@@ -50,7 +90,7 @@ ws.onopen = async () => {
         return (dialog && videoOnly(dialog)) || videoOnly(document) || (dialog && anyVideo(dialog)) || anyVideo(document);
       })()`,
     });
-    if (!result.objectId) throw new Error("no video file input found; is the upload dialog open?");
+    if (!result.objectId) throw new Error(isImage ? "no thumbnail input found; is the \"Choose a thumbnail\" dialog open?" : "no video file input found; is the upload dialog open?");
     const acc = await send("Runtime.callFunctionOn", { objectId: result.objectId, functionDeclaration: "function() { return this.accept }", returnByValue: true });
     await send("DOM.setFileInputFiles", { files: [winPath], objectId: result.objectId });
     // Facebook may replace the input as soon as it reads the file, so an empty list here doesn't mean the upload failed:

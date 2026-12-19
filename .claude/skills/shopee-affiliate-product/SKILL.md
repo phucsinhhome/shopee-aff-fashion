@@ -51,7 +51,8 @@ calls the same APIs the site uses:
    `PRODUCT_KEYWORDS` (comma-separated product types) and `MIN_SOLD` (minimum total sales). The script applies it on
    every run by itself: each fetch searches one saved keyword at random, and offers below `MIN_SOLD` are dropped.
    With a minimum set, it sorts the offer list by sales (the default sort lists mostly new offers with 0 sold), and
-   keeps only offers whose name contains every word of the keyword (the sales sort also returns loose matches).
+   keeps only offers whose name contains the keyword as a phrase (the sales sort also returns loose matches,
+   e.g. a sleep mask "Đồ Bịt Mắt Ngủ" for "đồ ngủ").
    Don't pass `--no-filter` or a lower `--min-sold` on your own. The first output line shows the filter in use, and each
    product's `product.json` records it under `filter`. To change it for good:
    `bash setup/configure.sh --product-keywords "váy, áo len" --min-sold 200` (other saved values are kept).

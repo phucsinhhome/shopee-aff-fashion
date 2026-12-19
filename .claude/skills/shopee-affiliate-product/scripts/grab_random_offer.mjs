@@ -52,10 +52,10 @@ const soldOf = (o) => Number(o.batch_item_for_item_card_full?.historical_sold) |
 // sort_type 1 (the site's default) lists mostly new offers with 0 sold; 2 sorts by sales (checked 2026-12-19).
 // With a minimum sold count, sort by sales or almost nothing passes. --sort overrides.
 const sortType = opt('sort', minSold > 0 ? '2' : '1');
-// The sales sort also returns loose matches (e.g. a baby pillow for "đồ ngủ"), so a keyword's words must all be in the name.
-const norm = (t) => String(t || '').toLowerCase().normalize('NFC');
-const matchesKeyword = (o) => !o._keyword || norm(o._keyword).split(/\s+/).filter(Boolean)
-  .every((w) => norm(o.batch_item_for_item_card_full?.name).includes(w));
+// The sales sort also returns loose matches (a baby pillow, or a sleep mask named "Đồ Bịt Mắt Ngủ", for "đồ ngủ"),
+// so the whole keyword must appear in the name as a phrase (case- and spacing-insensitive).
+const norm = (t) => ` ${String(t || '').toLowerCase().normalize('NFC').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
+const matchesKeyword = (o) => !o._keyword || norm(o.batch_item_for_item_card_full?.name).includes(norm(o._keyword));
 const maxPages = Number(opt('pages', 5));
 const count = Math.max(1, Number(opt('count', 1)));
 const PAGE_LIMIT = 20;

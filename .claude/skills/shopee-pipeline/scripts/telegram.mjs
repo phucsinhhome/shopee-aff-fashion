@@ -75,12 +75,30 @@ async function sendProduct(p, i, total, platforms, keyboard) {
   return send(`${text}\n\n(video không gửi được, xem ${p.video || 'output/promo.mp4'})`, { reply_markup: keyboard });
 }
 
+// Telegram allows one getUpdates poller per bot token. A short overlap (e.g. a previous run's last long poll) clears
+// within seconds, so retry Conflict for up to 60 s. If it lasts longer, another program is polling this bot and would
+// receive the button presses: stop with a clear message.
+const CONFLICT_HINT = 'another program is polling this bot (same token: another computer, server or bot service). ' +
+  'Stop it, or give the pipeline its own bot from @BotFather and put that token in .env';
+let conflictSince = 0;
+async function pollUpdates(params) {
+  for (;;) {
+    try { const u = await call('getUpdates', params); conflictSince = 0; return u; }
+    catch (e) {
+      if (!/Conflict/.test(e.message)) throw e;
+      conflictSince ||= Date.now();
+      if (Date.now() - conflictSince > 60000) die(`getUpdates conflict for over 60 s: ${CONFLICT_HINT}`);
+      await new Promise((r) => setTimeout(r, 3000));
+    }
+  }
+}
+
 // Skip every update that arrived before this run, so old button presses can't approve anything.
 async function latestOffset() {
   let u;
   for (let i = 1; ; i++) {
-    try { u = await call('getUpdates', { offset: -1, timeout: 0 }); break; }
-    catch (e) { if (i >= 3 || /Conflict/.test(e.message)) throw e; await new Promise((r) => setTimeout(r, 2000 * i)); }
+    try { u = await pollUpdates({ offset: -1, timeout: 0 }); break; }
+    catch (e) { if (i >= 3) throw e; await new Promise((r) => setTimeout(r, 2000 * i)); }
   }
   return u.length ? u[u.length - 1].update_id + 1 : 0;
 }
@@ -128,8 +146,8 @@ async function ask(args) {
   while (decision.includes(null) && Date.now() < deadline) {
     const wait = Math.max(1, Math.min(30, Math.floor((deadline - Date.now()) / 1000)));
     let updates;
-    try { updates = await call('getUpdates', { offset, timeout: wait, allowed_updates: ['callback_query'] }); }
-    catch (e) { if (/Conflict/.test(e.message)) die(`${e.message} (another getUpdates poller or a webhook is active)`); console.error(e.message); await new Promise(r => setTimeout(r, 5000)); continue; }
+    try { updates = await pollUpdates({ offset, timeout: wait, allowed_updates: ['callback_query'] }); }
+    catch (e) { console.error(e.message); await new Promise(r => setTimeout(r, 5000)); continue; }
     for (const u of updates) {
       if (process.env.TG_DEBUG) console.error(`update ${u.update_id}: ${JSON.stringify(u.callback_query?.data ?? Object.keys(u))} chat=${u.callback_query?.message?.chat?.id}`);
       offset = u.update_id + 1;
@@ -179,8 +197,8 @@ async function alert(args) {
   while (!answer && Date.now() < deadline) {
     const wait = Math.max(1, Math.min(30, Math.floor((deadline - Date.now()) / 1000)));
     let updates;
-    try { updates = await call('getUpdates', { offset, timeout: wait, allowed_updates: ['callback_query'] }); }
-    catch (e) { if (/Conflict/.test(e.message)) die(e.message); console.error(`getUpdates: ${e.message} ${e.cause?.code || e.cause?.message || ""}`); await new Promise((r) => setTimeout(r, 5000)); continue; }
+    try { updates = await pollUpdates({ offset, timeout: wait, allowed_updates: ['callback_query'] }); }
+    catch (e) { console.error(`getUpdates: ${e.message} ${e.cause?.code || e.cause?.message || ""}`); await new Promise((r) => setTimeout(r, 5000)); continue; }
     for (const u of updates) {
       if (process.env.TG_DEBUG) console.error(`update ${u.update_id}: ${JSON.stringify(u.callback_query?.data ?? Object.keys(u))} chat=${u.callback_query?.message?.chat?.id}`);
       offset = u.update_id + 1;
@@ -219,6 +237,14 @@ try {
       const chat = await call('getChat', { chat_id: CHAT });
       const hook = await call('getWebhookInfo');
       if (hook.url) die(`a webhook is set (${hook.url}); getUpdates won't work. Remove it with deleteWebhook.`);
+      // A competing poller cuts our long poll short with Conflict, usually within a few seconds. Poll for ~12 s
+      // without an offset, so nothing is confirmed (consumed). One clean poll means no competitor; two conflicts mean it's not a passing overlap.
+      let conflicts = 0;
+      for (let i = 0; i < 3 && conflicts < 2; i++) {
+        try { await call('getUpdates', { timeout: 4, limit: 1, allowed_updates: ['callback_query'] }); break; }
+        catch (e) { if (!/Conflict/.test(e.message)) throw e; conflicts++; await new Promise((r) => setTimeout(r, 1000)); }
+      }
+      if (conflicts >= 2) die(`getUpdates conflict: ${CONFLICT_HINT}. Button answers (ask/alert) won't work; send still does.`);
       console.log(`OK bot @${me.username} -> chat ${chat.id} (${chat.title || chat.first_name || chat.type})`);
     } else if (cmd === 'send') {
       const text = rest.join(' ') || await readStdin();

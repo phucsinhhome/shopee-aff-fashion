@@ -7,12 +7,13 @@
 // All product data comes from the affiliate offer-list API.
 //
 // Usage: node grab_random_offer.mjs [--out <dir, default <project root>/data>] [--keyword "áo thun"] [--pages 5] [--count 1]
-//                                    [--min-sold N] [--no-filter]
+//                                    [--min-sold N] [--no-filter] [--sort 1|2]
 //
 // Product filter: setup/local.env (written by setup/configure.sh) may hold PRODUCT_KEYWORDS (comma/semicolon list)
 // and MIN_SOLD. Every run applies them: each offer-list fetch searches one saved keyword at random, and offers with
 // fewer total sales (historical_sold) than MIN_SOLD are skipped. --keyword replaces the saved keywords for this run,
-// --min-sold replaces MIN_SOLD, and --no-filter ignores both saved values.
+// --min-sold replaces MIN_SOLD, and --no-filter ignores both saved values. With a minimum, the list is sorted by sales
+// (sort_type 2) and every word of the keyword must appear in the product name.
 //
 // Exit codes: 0 ok, 1 error, 3 blocked by Shopee. When blocked it prints one line
 //   BLOCKED: captcha <url>   (anti-bot challenge or "try again later" page; the user must solve it in Chrome)
@@ -48,6 +49,13 @@ const cliKeyword = opt('keyword', '');
 const keywords = cliKeyword ? [cliKeyword] : savedKeywords;
 const minSold = Number(opt('min-sold', noFilter ? 0 : env.MIN_SOLD || 0)) || 0;
 const soldOf = (o) => Number(o.batch_item_for_item_card_full?.historical_sold) || 0;
+// sort_type 1 (the site's default) lists mostly new offers with 0 sold; 2 sorts by sales (checked 2026-12-19).
+// With a minimum sold count, sort by sales or almost nothing passes. --sort overrides.
+const sortType = opt('sort', minSold > 0 ? '2' : '1');
+// The sales sort also returns loose matches (e.g. a baby pillow for "đồ ngủ"), so a keyword's words must all be in the name.
+const norm = (t) => String(t || '').toLowerCase().normalize('NFC');
+const matchesKeyword = (o) => !o._keyword || norm(o._keyword).split(/\s+/).filter(Boolean)
+  .every((w) => norm(o.batch_item_for_item_card_full?.name).includes(w));
 const maxPages = Number(opt('pages', 5));
 const count = Math.max(1, Number(opt('count', 1)));
 const PAGE_LIMIT = 20;
@@ -110,7 +118,7 @@ const apiGet = (page, url) =>
 
 async function fetchOffers(page, keyword, firstPage = false) {
   const offset = firstPage ? 0 : Math.floor(Math.random() * maxPages) * PAGE_LIMIT;
-  const q = new URLSearchParams({ list_type: '0', sort_type: '1', page_offset: String(offset), page_limit: String(PAGE_LIMIT), client_type: '1' });
+  const q = new URLSearchParams({ list_type: '0', sort_type: sortType, page_offset: String(offset), page_limit: String(PAGE_LIMIT), client_type: '1' });
   if (keyword) q.set('keyword', keyword);
   const { status, body } = await apiGet(page, `/api/v3/offer/product/list?${q}`);
   let json; try { json = JSON.parse(body); } catch {}
@@ -264,8 +272,8 @@ async function main() {
   let blocked = false;
   try {
     const done = existingCodesAndItems();
-    console.log(`Filter: keywords=${keywords.length ? keywords.join(' | ') : '<any>'}; min sold=${minSold || '<none>'}`);
-    const fresh = (list) => list.filter((o) => o.batch_item_for_item_card_full && !done.has(String(o.item_id)) && soldOf(o) >= minSold);
+    console.log(`Filter: keywords=${keywords.length ? keywords.join(' | ') : '<any>'}; min sold=${minSold || '<none>'}; sort=${sortType === '2' ? 'sales' : sortType}`);
+    const fresh = (list) => list.filter((o) => o.batch_item_for_item_card_full && !done.has(String(o.item_id)) && soldOf(o) >= minSold && matchesKeyword(o));
     // Spread fetches over the keywords (shuffled), so several products don't all come from one keyword.
     const kwOrder = [...keywords].sort(() => Math.random() - 0.5);
     const nextKeyword = (i) => (kwOrder.length ? kwOrder[i % kwOrder.length] : '');

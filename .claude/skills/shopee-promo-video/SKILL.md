@@ -56,7 +56,8 @@ If Chrome fails with `libnss3.so`/`libnspr4.so` missing, ask the user to run
      "sellingPoints": ["≤ 26 chars each", "2–4 items, one per image slide, in image order"],
      "variantsTitle": "≤ 22 chars, colour-grid heading, e.g. '4 màu dễ phối'",
      "accent": "optional hex colour that suits the product (default #ee4d2d)",
-     "sizes": "optional, ≤ 50 chars, overrides the size line"
+     "sizes": "optional, ≤ 50 chars, overrides the size line",
+     "skipImages": ["optional: image_01.jpg", "seller photos with a promo banner to leave out"]
    }
    ```
    Rules:
@@ -70,6 +71,9 @@ If Chrome fails with `libnss3.so`/`libnspr4.so` missing, ask the user to run
      The affiliate link only goes in the first comment.
    - Slides use images 2–9 in order (`image_02.jpg`…). Selling point *i* appears over image *i+1*, so match each point to its image.
      A product with only 3 images gets only 2 slides, so give 2 points.
+   - Before writing, check every `image_*.jpg` and `variation_*` for seller promo text drawn on the photo (price, "giảm", "sale",
+     "deal", "voucher", "freeship", "mua 1 tặng 1"). List those files in `skipImages`: they are left out of the video, and the
+     remaining images shift up (so the first kept image is the intro/outro photo and slides start at the second kept one).
 3. Render. Never pass `--rebuild` while another render may be running, and don't edit `remotion-promo/`.
    ```bash
    PATH=$HOME/.local/opt/node/bin:$PATH node remotion-promo/scripts/render-product.mjs "data/<product folder>"
@@ -81,7 +85,8 @@ If Chrome fails with `libnss3.so`/`libnspr4.so` missing, ask the user to run
    ```
    (view the PNGs with Read; the bundled ffmpeg has no `hstack`, so view frames one by one).
    Check that no text is cut off or overflowing, the images loaded, the rating/sold numbers are right, and no price,
-   discount, buy button or link appears anywhere.
+   discount, buy button, link or seller promo banner (voucher, freeship, deal) appears anywhere. A banner in a photo:
+   add that file to `skipImages` and render again.
    If text overflows, shorten `promo-copy.json` and render again, at most 2 retries.
 5. Write the social posts by following `.claude/skills/shopee-promo-video/social-posts.md`. Read it fully; it has the policy rules.
    The output is `output/facebook_caption.md`, `facebook_comment.md`, `tiktok_caption.md` and `tiktok_comment.md`. Then run:
@@ -115,4 +120,4 @@ Then re-render the affected products.
 
 - Open shopee.vn pages or a browser. Everything needed is in the product folder.
 - Copy media into `remotion-promo/public/`. Rendering serves each product's `media/` over a temporary local HTTP server.
-- Change `affiliate link`, prices or images through `promo-copy.json`. Only the text keys listed above are used.
+- Change `affiliate link`, prices or images through `promo-copy.json`. Only the text keys listed above, plus `skipImages`, are used.

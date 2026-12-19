@@ -41,14 +41,16 @@ function buildProps(product, mediaUrl, copy) {
   const card = product.offer.batch_item_for_item_card_full;
   const media = fs.readdirSync(path.join(productDir, "media"));
   const has = (f) => media.includes(f);
-  const images = media.filter((f) => /^image_\d+\.jpg$/.test(f)).sort().map(mediaUrl);
+  // copy.skipImages: seller photos to leave out (e.g. a "DEAL / VOUCHER / FREESHIP" banner drawn on the image), by file name.
+  const skip = new Set(Array.isArray(copy.skipImages) ? copy.skipImages.map(String) : []);
+  const images = media.filter((f) => /^image_\d+\.jpg$/.test(f) && !skip.has(f)).sort().map(mediaUrl);
 
   // Variation images in the same order the grabber named them.
   const colorTier = (card.tier_variations || []).find((t) => (t.images || []).some(Boolean));
   const variations = [];
   (colorTier?.images || []).forEach((h, i) => {
     const f = media.find((m) => m.startsWith(`variation_${String(i + 1).padStart(2, "0")}_`));
-    if (h && f) variations.push({ label: colorTier.options?.[i] ?? "", image: mediaUrl(f) });
+    if (h && f && !skip.has(f)) variations.push({ label: colorTier.options?.[i] ?? "", image: mediaUrl(f) });
   });
   const sizeTier = (card.tier_variations || []).find((t) => t !== colorTier && (t.options || []).length);
 

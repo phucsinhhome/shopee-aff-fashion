@@ -105,8 +105,10 @@ Do this before opening Facebook.
       If the wait times out, the song isn't there; never conclude "not found" from an empty list without that wait.
    3. For each song in `music.json`'s `songs`, in order: clear the box, type `<title> <artist>`, and take the first row
       whose label contains **both** the title and the artist (ignore case and accents; the artist may be one of several
-      listed, e.g. "Golden HUNTR/X, EJAE, AUDREY NUNA, …"). Prefer the original over covers, remixes and other-language
-      versions. If none matches, try the next song.
+      listed, e.g. "Golden HUNTR/X, EJAE, AUDREY NUNA, …"). If the song has a `version` (e.g. "Nam Con Remix",
+      "Speed Up"), prefer the row whose label has that version: it's the fast TikTok version the user wants. Also try
+      `<title> <version>` as a second search. Otherwise prefer the original over covers and other-language versions.
+      If none matches, try the next song. Note in `social_links.md` which version you used.
    4. No song found: search `queries` in order and take the first row that fits `mood`.
       Without `music.json`, search `nhạc trend` and take the top row.
    5. Click the **row** (not its play button), then **Done**. The timeline's "Add music" becomes an audio strip with the

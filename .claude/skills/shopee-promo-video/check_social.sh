@@ -46,9 +46,16 @@ songs=d.get("songs")
 assert isinstance(songs,list) and 1<=len(songs)<=4, "songs must be a list of 1-4 items"
 for x in songs:
     assert isinstance(x,dict) and str(x.get("title","")).strip() and str(x.get("artist","")).strip(), "each song needs title and artist"
+import os,re,unicodedata
+tp=os.path.join(os.path.dirname(os.path.abspath(sys.argv[2])),"trending_songs.json")
+if os.path.exists(tp):
+    n=lambda t: re.sub(r"[\W_]+"," ",re.sub(r"\(.*?\)"," ",unicodedata.normalize("NFC",str(t).lower()))).strip()
+    pool={n(x.get("title")) for x in json.load(open(tp)).get("songs",[]) if x.get("lang")=="vi" and x.get("energy") in ("fast","fun")}
+    off=[x["title"] for x in songs if n(x["title"]) not in pool]
+    assert not off, "not from the fast/fun Vietnamese pool (run pick_songs.mjs): "+", ".join(off)
 q=d.get("queries")
 assert isinstance(q,list) and 1<=len(q)<=4 and all(isinstance(x,str) and x.strip() for x in q), "queries must be 1-4 non-empty strings"
-print(len(songs), "songs, first:", songs[0]["title"].strip()[:30], "-", songs[0]["artist"].strip()[:20])' "$m" 2>&1); then echo "  ok   music.json ($mres)"
+print(len(songs), "songs, first:", songs[0]["title"].strip()[:30], "-", songs[0]["artist"].strip()[:20])' "$m" "$dir" 2>&1); then echo "  ok   music.json ($mres)"
   else echo "  FAIL music.json: $(tail -1 <<<"$mres")"; fail=1; fi
 done
 exit $fail

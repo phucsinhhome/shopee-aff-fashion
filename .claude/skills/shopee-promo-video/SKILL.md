@@ -61,6 +61,8 @@ If Chrome fails with `libnss3.so`/`libnspr4.so` missing, ask the user to run
    ```
    Rules:
    - Write natural Vietnamese, specific to what the data and images show.
+   - Decide the marketing angle first (`social-posts.md`, "Think like a marketer"): the headline/tagline carry that hook,
+     and the selling points are benefits people feel, not specs.
    - Don't invent facts: no made-up material, certification or "chính hãng" claim unless the data or a banner image says so.
    - No emoji, because the font can't render them.
    - No call to buy, no link, no price and no discount in the video ("mua ngay", "chốt đơn", "link ở…", "giảm 20%", "chỉ 99k"):
@@ -87,29 +89,15 @@ If Chrome fails with `libnss3.so`/`libnspr4.so` missing, ask the user to run
    bash .claude/skills/shopee-promo-video/check_social.sh "data/<product folder>"
    ```
    Fix every FAIL and run it again until all 4 files show `ok`.
-6. Suggest music in `output/music.json`. The video itself stays silent: the poster searches these songs with Facebook's
-   "Add music" when it posts, so never put audio files into the render.
-   ```json
-   {
-     "mood": "short Vietnamese mood, e.g. 'tươi vui, năng động'",
-     "songs": [
-       { "title": "exact song title", "artist": "exact artist name" }
-     ],
-     "queries": ["1–4 fallback search terms, e.g. 'nhạc trend', 'lofi chill'"]
-   }
+6. Pick the music with the script (don't choose songs yourself). The video stays silent: the poster adds the songs with
+   Facebook's "Add music", so never put audio files into the render.
+   ```bash
+   ~/.local/opt/node/bin/node .claude/skills/shopee-promo-video/scripts/pick_songs.mjs "data/<product folder>"
    ```
-   Rules:
-   - `songs`: 2–4 songs that are **trending in Vietnam right now** (TikTok/Reels Vietnam, Zing MP3, Spotify Vietnam
-     charts) and fit the product and its audience: bright, upbeat songs for young casual wear; soft, chill or acoustic
-     songs for elegant dresses, sleepwear, gifts for mom, autumn-winter sets and care products. Best first. Use exact
-     titles and artists as they appear on the platforms. Prefer Vietnamese hits; global hits only if they are on the Vietnam charts.
-   - **Pick from `data/trending_songs.json`**, the list the orchestrator researched for this run (see the
-     `shopee-pipeline` skill, step 2.1). Don't pick songs from memory: what was trending at your training time is stale.
-     If the file is missing or its `researched_on` is more than 7 days old, research it yourself the same way and write the file.
-   - Facebook's "Add music" has commercial hits (e.g. "Golden" by HUNTR/X was found on 2026-12-14) and royalty-free
-     tracks. Not every song is licensed there, so make the last song a popular royalty-free track as a backup, and keep
-     `queries` useful as the final fallback.
-   - Vary the songs across products in a run when several fit.
+   It picks 3 songs **at random** from the fast, fun Vietnamese trending songs in `data/trending_songs.json` (researched by
+   the orchestrator, `shopee-pipeline` step 2.1), skipping songs the last few products used, and writes `output/music.json`
+   (`songs` with `title`, `artist` and an optional `version` such as "Nam Con Remix", plus fallback `queries`).
+   Don't edit `songs`; rerunning the script is the only way to re-roll. If it prints `ERR`, report it.
    Run `check_social.sh` again: it also checks `music.json`.
 
 ## 4. Report

@@ -24,7 +24,7 @@ Product folders live in `data/<code>_<name>/`. Files on disk are the hand-off be
 | Arg | Default | Meaning |
 |---|---|---|
 | `count` | 1 | products to grab in step 1 |
-| `keyword` | none | passed to step 1 |
+| `keyword` | saved filter | passed to step 1. Without it, step 1 uses the product filter saved at setup (keywords and minimum sold count in `setup/local.env`) |
 | `platforms` | every platform marked **ready** below | where to post |
 | `workers` | 2 | max parallel `promo_video_maker` agents. Rendering is CPU-heavy, so don't go above 3 |
 | `from` | `pick` | `video`: skip step 1 and use the TODO folders (or `folders`). `post`: skip steps 1–2 |

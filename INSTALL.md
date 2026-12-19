@@ -22,6 +22,7 @@ Ask these in chat. They are free-text answers, so don't force them into a fixed 
 | 3 | Facebook page name exactly as Facebook shows it, e.g. `My Page VN` | case and spaces matter: the posting agent checks "Comment as <name>" | `--page-name` |
 | 4 | Chrome: create a new dedicated Chrome profile for automation (recommended), or reuse a user-data folder they already run with `--remote-debugging-port`? | new | step 4 |
 | 5 | Use a Telegram bot to approve posts and get run reports? They'll create the bot in step 7b (2 minutes, needs the Telegram app). Without it, approval is asked in Claude Code instead | yes | step 7b |
+| 6 | Product filter: which product types to promote, as Shopee search keywords, comma-separated (e.g. `váy, áo len, đồ ngủ`), and the minimum number sold a product needs (e.g. `100`) | keywords empty = any product; minimum `0` = none. Commas separate keywords, so a keyword itself can't contain one | `--product-keywords`, `--min-sold` |
 
 Also tell the user up front:
 - They need to log in to **affiliate.shopee.vn** and to the **Facebook account that manages the page** in the automation Chrome window (step 7).
@@ -121,11 +122,16 @@ bash setup/configure.sh \
   --page-name "<answer 3>" \
   --chrome-profile "<CHROME_PROFILE>" \
   --chrome-user-data-dir '<CHROME_USER_DATA_DIR>' \
-  --chrome-exe "<CHROME_EXE from step 1>"
+  --chrome-exe "<CHROME_EXE from step 1>" \
+  --product-keywords "<answer 6: keywords>" \
+  --min-sold <answer 6: minimum sold>
 grep -rn '{{' .claude || echo "all placeholders filled"
 ```
 
 Use single quotes around the Windows path so bash keeps the backslashes.
+
+The product filter is applied by the grabber on every run. To change it later, without repeating the other options:
+`bash setup/configure.sh --product-keywords "váy, áo len" --min-sold 200`.
 
 ## 6. Register the Chrome MCP server in Claude Code
 
@@ -236,7 +242,7 @@ Tell the user:
 | Linux Node | `~/.local/opt/node/bin` |
 | Chrome DevTools port | `127.0.0.1:9333` (fixed in skills and scripts) |
 | Chrome launcher / MCP | `~/.local/bin/chrome-mcp-wsl`, registered as MCP server `chrome` (user scope) |
-| User values | `setup/local.env` (git-ignored), applied by `setup/configure.sh` |
+| User values | `setup/local.env` (git-ignored), applied by `setup/configure.sh`. Includes the product filter `PRODUCT_KEYWORDS` / `MIN_SOLD` |
 | Telegram bot | `.env` (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`), helper `.claude/skills/shopee-pipeline/scripts/telegram.mjs` |
 | Login + fan page check | `setup/check_logins.mjs` (`--switch` switches Facebook into the page) |
 | Readiness check | `setup/check.sh` (`--no-chrome` skips the browser checks) |

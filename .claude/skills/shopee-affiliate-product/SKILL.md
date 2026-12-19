@@ -38,12 +38,21 @@ calls the same APIs the site uses:
 
    | Option | Default | Meaning |
    |---|---|---|
-   | `--keyword "<text>"` | none | only offers matching the keyword |
+   | `--keyword "<text>"` | saved keywords | only offers matching this keyword (replaces the saved keywords for this run) |
+   | `--min-sold N` | saved `MIN_SOLD` | skip offers with fewer total sales (replaces the saved minimum for this run) |
+   | `--no-filter` | off | ignore the saved filter. Only when the user asks for any product |
    | `--count N` | 1 | number of products to grab in one run |
    | `--pages N` | 5 | pick from a random page among the first N pages (20 offers each) |
    | `--out <dir>` | `<project root>/data` | where product folders are created. Don't change it unless the user asks |
 
    Products already saved (any folder in `data/` whose `product.json` has the same `item_id`) are skipped.
+
+   **Saved product filter.** `setup/local.env` holds the user's filter, set during setup (`INSTALL.md` question 6):
+   `PRODUCT_KEYWORDS` (comma-separated product types) and `MIN_SOLD` (minimum total sales). The script applies it on
+   every run by itself: each fetch searches one saved keyword at random, and offers below `MIN_SOLD` are dropped.
+   Don't pass `--no-filter` or a lower `--min-sold` on your own. The first output line shows the filter in use, and each
+   product's `product.json` records it under `filter`. To change it for good:
+   `bash setup/configure.sh --product-keywords "váy, áo len" --min-sold 200` (other saved values are kept).
    Use the Linux Node at `~/.local/opt/node/bin/node`. The Windows `npx` on PATH doesn't work from WSL paths.
 4. Check the result: the folder name starts with the code from the link, `metadata.md` has no empty key fields,
    and `file media/*` shows JPEG/MP4.
@@ -65,5 +74,6 @@ data/<code>_<product name, Windows-safe, ≤80 chars>/
 |---|---|
 | `BLOCKED: captcha <url>` (exit code 3) | Shopee's anti-bot challenge or "try again later" page, seen in the tab or as an API answer such as `error 90309999`. The script leaves the affiliate tab on it, in front. Ask the user to solve it in Chrome, then rerun. Don't rerun before that: retries make it worse |
 | `BLOCKED: login <url>` (exit code 3) | Logged out. Ask the user to log in to affiliate.shopee.vn in that Chrome, then rerun |
+| `No new offers found matching the filter …` | Nothing new passed the keywords and minimum sales. Tell the user. Don't loosen the filter without asking. They can rerun with a larger `--pages` or change the filter with `setup/configure.sh` |
 | `Offer list API failed` / `Link API failed` | The session expired or the API changed. Inspect the open affiliate tab's network traffic with the `chrome` MCP (`list_network_requests`) and update the script |
 | `connect ECONNREFUSED 127.0.0.1:9333` | Chrome isn't running with remote debugging. See step 1 |

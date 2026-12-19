@@ -44,6 +44,7 @@ if grep -rlE '\{\{(FB_PAGE_ID|FB_PAGE_NAME|CHROME_PROFILE)\}\}' .claude >/dev/nu
   bad "placeholders not filled: run setup/configure.sh"
 else
   ok "placeholders filled ($( . setup/local.env 2>/dev/null; echo "page $FB_PAGE_ID / $FB_PAGE_NAME, profile $CHROME_PROFILE"))"
+  ok "product filter: $( . setup/local.env 2>/dev/null; echo "keywords ${PRODUCT_KEYWORDS:-<any>}, min sold ${MIN_SOLD:-0}")"
 fi
 [ -x "$HOME/.local/bin/chrome-mcp-wsl" ] && ok "Chrome MCP launcher ~/.local/bin/chrome-mcp-wsl" || bad "Chrome MCP launcher not installed"
 if command -v claude >/dev/null; then

@@ -3,19 +3,25 @@
 #
 #   bash setup/configure.sh --page-id mypage.vn --page-name "My Page VN" \
 #        --chrome-profile "Default" --chrome-user-data-dir 'C:\Users\me\ChromeClaude\User Data' \
-#        [--chrome-exe "/mnt/c/Program Files/Google/Chrome/Application/chrome.exe"]
+#        [--chrome-exe "/mnt/c/Program Files/Google/Chrome/Application/chrome.exe"] \
+#        [--product-keywords "váy, áo len, đồ ngủ"] [--min-sold 100]
 #   bash setup/configure.sh            # re-apply the values saved in setup/local.env (e.g. after git pull)
 #   bash setup/configure.sh --reset    # put the placeholders back (do this before committing skill changes)
 #
 # Placeholders: {{FB_PAGE_ID}} {{FB_PAGE_NAME}} {{CHROME_PROFILE}} in .claude/ files,
 # plus {{CHROME_USER_DATA_DIR}} {{CHROME_EXE}} in setup/chrome-mcp-wsl.template.
 # Values are saved in setup/local.env, which git ignores.
+#
+# Product filter (optional, read by the shopee-affiliate-product grabber on every run):
+#   --product-keywords  comma- or semicolon-separated Shopee search keywords; each fetch uses one of them at random.
+#                       Pass "" to clear (then any product can be picked).
+#   --min-sold          skip offers with fewer total sales than this (0 = no minimum).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ENV_FILE=setup/local.env
 LAUNCHER="$HOME/.local/bin/chrome-mcp-wsl"
 
-FB_PAGE_ID="" FB_PAGE_NAME="" CHROME_PROFILE="" CHROME_USER_DATA_DIR="" CHROME_EXE="" RESET=0
+FB_PAGE_ID="" FB_PAGE_NAME="" CHROME_PROFILE="" CHROME_USER_DATA_DIR="" CHROME_EXE="" PRODUCT_KEYWORDS="" MIN_SOLD="" RESET=0
 [ -f "$ENV_FILE" ] && . "$ENV_FILE"
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -24,11 +30,16 @@ while [ $# -gt 0 ]; do
     --chrome-profile) CHROME_PROFILE="$2"; shift 2 ;;
     --chrome-user-data-dir) CHROME_USER_DATA_DIR="$2"; shift 2 ;;
     --chrome-exe) CHROME_EXE="$2"; shift 2 ;;
+    --product-keywords) PRODUCT_KEYWORDS="$2"; shift 2 ;;
+    --min-sold) MIN_SOLD="$2"; shift 2 ;;
     --reset) RESET=1; shift ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
 : "${CHROME_EXE:=/mnt/c/Program Files/Google/Chrome/Application/chrome.exe}"
+: "${MIN_SOLD:=0}"
+case "$MIN_SOLD" in ''|*[!0-9]*) echo "--min-sold must be a whole number, got: $MIN_SOLD" >&2; exit 2 ;; esac
+case "$PRODUCT_KEYWORDS" in *$'\n'*|*'{{'*) echo "bad value for --product-keywords" >&2; exit 2 ;; esac
 
 export FB_PAGE_ID FB_PAGE_NAME CHROME_PROFILE CHROME_USER_DATA_DIR CHROME_EXE RESET
 
@@ -74,15 +85,14 @@ PY
 
 [ "$RESET" = 1 ] && exit 0
 
-cat > "$ENV_FILE" <<EOF
-# Written by setup/configure.sh. Not committed (see .gitignore).
-FB_PAGE_ID='${FB_PAGE_ID//\'/}'
-FB_PAGE_NAME='${FB_PAGE_NAME//\'/}'
-CHROME_PROFILE='${CHROME_PROFILE//\'/}'
-CHROME_USER_DATA_DIR='${CHROME_USER_DATA_DIR//\'/}'
-CHROME_EXE='${CHROME_EXE//\'/}'
-EOF
+# Single quotes unless the value has one (e.g. a page named "Mia's Closet"); then double quotes with \ " $ ` escaped.
+q() { case "$1" in *"'"*) local v=${1//\\/\\\\}; v=${v//\"/\\\"}; v=${v//\$/\\\$}; v=${v//\`/\\\`}; printf '"%s"' "$v" ;; *) printf "'%s'" "$1" ;; esac; }
+{
+  echo "# Written by setup/configure.sh. Not committed (see .gitignore)."
+  for k in FB_PAGE_ID FB_PAGE_NAME CHROME_PROFILE CHROME_USER_DATA_DIR CHROME_EXE PRODUCT_KEYWORDS MIN_SOLD; do echo "$k=$(q "${!k}")"; done
+} > "$ENV_FILE"
 echo "saved values to $ENV_FILE"
+echo "product filter: keywords=${PRODUCT_KEYWORDS:-<any>}, min sold=$MIN_SOLD"
 
 if [ -z "$CHROME_USER_DATA_DIR" ]; then
   echo "no --chrome-user-data-dir: Chrome launcher not installed"

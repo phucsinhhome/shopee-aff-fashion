@@ -13,9 +13,6 @@ const sample: PromoProps = {
   headline: "Set áo xếp ly + quần suông",
   tagline: "Sang chảnh đi chơi, đi làm đều đẹp",
   sellingPoints: ["Vải xếp ly không nhăn", "Form suông tôn dáng", "4 màu dễ phối"],
-  price: "₫169.000",
-  priceBefore: "₫229.000",
-  discount: "-26%",
   rating: "4.8",
   ratingCount: "2.4k đánh giá",
   sold: "10k+ đã bán",
@@ -27,8 +24,6 @@ const sample: PromoProps = {
   ],
   sizes: "S, M, L, XL",
   variantsTitle: "4 màu dễ phối",
-  cta: "Mua ngay trên Shopee",
-  linkText: "s.shopee.vn/xxxx",
   accent: "#ee4d2d",
 };
 

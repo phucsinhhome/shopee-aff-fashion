@@ -7,6 +7,13 @@
 // All product data comes from the affiliate offer-list API.
 //
 // Usage: node grab_random_offer.mjs [--out <dir, default <project root>/data>] [--keyword "áo thun"] [--pages 5] [--count 1]
+//                                    [--min-sold N] [--no-filter] [--sort 1|2]
+//
+// Product filter: setup/local.env (written by setup/configure.sh) may hold PRODUCT_KEYWORDS (comma/semicolon list)
+// and MIN_SOLD. Every run applies them: each offer-list fetch searches one saved keyword at random, and offers with
+// fewer total sales (historical_sold) than MIN_SOLD are skipped. --keyword replaces the saved keywords for this run,
+// --min-sold replaces MIN_SOLD, and --no-filter ignores both saved values. With a minimum, the list is sorted by sales
+// (sort_type 2) and every word of the keyword must appear in the product name.
 //
 // Exit codes: 0 ok, 1 error, 3 blocked by Shopee. When blocked it prints one line
 //   BLOCKED: captcha <url>   (anti-bot challenge or "try again later" page; the user must solve it in Chrome)
@@ -31,7 +38,24 @@ const opt = (name, def) => {
 const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const ROOT = path.resolve(opt('out', path.join(PROJECT_ROOT, 'data')));
 fs.mkdirSync(ROOT, { recursive: true });
-const keyword = opt('keyword', '');
+// Saved product filter from setup/local.env (same parsing as setup/check_logins.mjs).
+const ENV_PATH = path.join(PROJECT_ROOT, 'setup', 'local.env');
+const env = Object.fromEntries((fs.existsSync(ENV_PATH) ? fs.readFileSync(ENV_PATH, 'utf8') : '')
+  .split('\n').map((l) => l.match(/^([A-Z_]+)=(.*)$/)).filter(Boolean)
+  .map(([, k, v]) => [k, /^"/.test(v) ? v.slice(1, -1).replace(/\\(.)/g, '$1') : v.replace(/^'(.*)'$/, '$1')]));
+const noFilter = args.includes('--no-filter');
+const savedKeywords = noFilter ? [] : String(env.PRODUCT_KEYWORDS || '').split(/[,;]/).map((k) => k.trim()).filter(Boolean);
+const cliKeyword = opt('keyword', '');
+const keywords = cliKeyword ? [cliKeyword] : savedKeywords;
+const minSold = Number(opt('min-sold', noFilter ? 0 : env.MIN_SOLD || 0)) || 0;
+const soldOf = (o) => Number(o.batch_item_for_item_card_full?.historical_sold) || 0;
+// sort_type 1 (the site's default) lists mostly new offers with 0 sold; 2 sorts by sales (checked 2026-12-19).
+// With a minimum sold count, sort by sales or almost nothing passes. --sort overrides.
+const sortType = opt('sort', minSold > 0 ? '2' : '1');
+// The sales sort also returns loose matches (a baby pillow, or a sleep mask named "Đồ Bịt Mắt Ngủ", for "đồ ngủ"),
+// so the whole keyword must appear in the name as a phrase (case- and spacing-insensitive).
+const norm = (t) => ` ${String(t || '').toLowerCase().normalize('NFC').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
+const matchesKeyword = (o) => !o._keyword || norm(o.batch_item_for_item_card_full?.name).includes(norm(o._keyword));
 const maxPages = Number(opt('pages', 5));
 const count = Math.max(1, Number(opt('count', 1)));
 const PAGE_LIMIT = 20;
@@ -92,9 +116,9 @@ const apiGet = (page, url) =>
     return { status: r.status, body: await r.text() };
   }, url);
 
-async function fetchOffers(page) {
-  const offset = Math.floor(Math.random() * maxPages) * PAGE_LIMIT;
-  const q = new URLSearchParams({ list_type: '0', sort_type: '1', page_offset: String(offset), page_limit: String(PAGE_LIMIT), client_type: '1' });
+async function fetchOffers(page, keyword, firstPage = false) {
+  const offset = firstPage ? 0 : Math.floor(Math.random() * maxPages) * PAGE_LIMIT;
+  const q = new URLSearchParams({ list_type: '0', sort_type: sortType, page_offset: String(offset), page_limit: String(PAGE_LIMIT), client_type: '1' });
   if (keyword) q.set('keyword', keyword);
   const { status, body } = await apiGet(page, `/api/v3/offer/product/list?${q}`);
   let json; try { json = JSON.parse(body); } catch {}
@@ -102,7 +126,10 @@ async function fetchOffers(page) {
     checkBlocked(page, body);
     throw new Error(`Offer list API failed: ${status} ${body.slice(0, 200)}`);
   }
-  return json.data?.list || [];
+  const list = json.data?.list || [];
+  // A narrow keyword may have fewer than maxPages pages: fall back to its first page.
+  if (!list.length && offset > 0) { await sleep(500 + Math.random() * 500); return fetchOffers(page, keyword, true); }
+  return list.map((o) => ({ ...o, _keyword: keyword }));
 }
 
 async function getOfferLink(page, offer) {
@@ -231,7 +258,9 @@ async function saveProduct(page, offer) {
   const ok = media.filter((m) => m.bytes);
 
   const scrapedAt = new Date().toISOString();
-  fs.writeFileSync(path.join(dir, 'product.json'), JSON.stringify({ affiliate_link: link, affiliate_code: code, scraped_at: scrapedAt, offer }, null, 2));
+  const { _keyword, ...rawOffer } = offer;
+  const filter = { keyword: _keyword || null, min_sold: minSold };
+  fs.writeFileSync(path.join(dir, 'product.json'), JSON.stringify({ affiliate_link: link, affiliate_code: code, scraped_at: scrapedAt, filter, offer: rawOffer }, null, 2));
   fs.writeFileSync(path.join(dir, 'metadata.md'), buildMarkdown({ link, code, offer, card, media: ok, scrapedAt }));
   console.log(`\nSaved: ${dir}\n  ${ok.length}/${media.length} media files`);
 }
@@ -243,17 +272,25 @@ async function main() {
   let blocked = false;
   try {
     const done = existingCodesAndItems();
-    const fresh = (list) => list.filter((o) => o.batch_item_for_item_card_full && !done.has(String(o.item_id)));
-    let offers = fresh(await fetchOffers(page));
-    for (let tries = 0; offers.length < count && tries < 3; tries++) {
-      const more = fresh(await fetchOffers(page)).filter((o) => !offers.some((x) => x.item_id === o.item_id));
+    console.log(`Filter: keywords=${keywords.length ? keywords.join(' | ') : '<any>'}; min sold=${minSold || '<none>'}; sort=${sortType === '2' ? 'sales' : sortType}`);
+    const fresh = (list) => list.filter((o) => o.batch_item_for_item_card_full && !done.has(String(o.item_id)) && soldOf(o) >= minSold && matchesKeyword(o));
+    // Spread fetches over the keywords (shuffled), so several products don't all come from one keyword.
+    const kwOrder = [...keywords].sort(() => Math.random() - 0.5);
+    const nextKeyword = (i) => (kwOrder.length ? kwOrder[i % kwOrder.length] : '');
+    // Filters make empty pages likelier, so allow more fetches; each one is a single offer-list API call.
+    const maxFetches = keywords.length || minSold ? Math.max(4, Math.min(10, count + kwOrder.length + 2)) : 4;
+    let offers = [];
+    // With several products, fetch at least one page per keyword (up to count) so they can come from different keywords.
+    for (let i = 0; i < maxFetches && (offers.length < count || i < Math.min(count, kwOrder.length)); i++) {
+      if (i) await sleep(700 + Math.random() * 800);
+      const more = fresh(await fetchOffers(page, nextKeyword(i))).filter((o) => !offers.some((x) => x.item_id === o.item_id));
       offers.push(...more);
     }
-    if (!offers.length) throw new Error('No new offers found.');
+    if (!offers.length) throw new Error(`No new offers found${keywords.length || minSold ? ` matching the filter (keywords: ${keywords.join(' | ') || 'any'}; min sold: ${minSold}). Try a larger --pages, a lower MIN_SOLD or other keywords` : ''}.`);
     for (let n = 0; n < count && offers.length; n++) {
       const offer = offers.splice(Math.floor(Math.random() * offers.length), 1)[0];
       done.add(String(offer.item_id));
-      console.log(`\n[${n + 1}/${count}] ${offer.batch_item_for_item_card_full.name} (item ${offer.item_id})`);
+      console.log(`\n[${n + 1}/${count}] ${offer.batch_item_for_item_card_full.name} (item ${offer.item_id}; sold ${soldOf(offer)}${offer._keyword ? `; keyword "${offer._keyword}"` : ''})`);
       await saveProduct(page, offer);
     }
   } catch (e) {

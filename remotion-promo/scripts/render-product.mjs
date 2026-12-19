@@ -28,7 +28,6 @@ const opt = (n, d) => (args.includes(`--${n}`) ? args[args.indexOf(`--${n}`) + 1
 const concurrency = Number(opt("concurrency", Math.max(1, Math.floor(os.cpus().length / 2))));
 
 // ---------- props ----------
-const vnd = (raw) => (raw == null || raw === "" || raw === "0" ? "" : `₫${Math.round(Number(raw) / 100000).toLocaleString("vi-VN")}`);
 const compact = (n) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1).replace(".0", "")}k` : String(n));
 
 function shortName(name) {
@@ -42,28 +41,27 @@ function buildProps(product, mediaUrl, copy) {
   const card = product.offer.batch_item_for_item_card_full;
   const media = fs.readdirSync(path.join(productDir, "media"));
   const has = (f) => media.includes(f);
-  const images = media.filter((f) => /^image_\d+\.jpg$/.test(f)).sort().map(mediaUrl);
+  // copy.skipImages: seller photos to leave out (e.g. a "DEAL / VOUCHER / FREESHIP" banner drawn on the image), by file name.
+  const skip = new Set(Array.isArray(copy.skipImages) ? copy.skipImages.map(String) : []);
+  const images = media.filter((f) => /^image_\d+\.jpg$/.test(f) && !skip.has(f)).sort().map(mediaUrl);
 
   // Variation images in the same order the grabber named them.
   const colorTier = (card.tier_variations || []).find((t) => (t.images || []).some(Boolean));
   const variations = [];
   (colorTier?.images || []).forEach((h, i) => {
     const f = media.find((m) => m.startsWith(`variation_${String(i + 1).padStart(2, "0")}_`));
-    if (h && f) variations.push({ label: colorTier.options?.[i] ?? "", image: mediaUrl(f) });
+    if (h && f && !skip.has(f)) variations.push({ label: colorTier.options?.[i] ?? "", image: mediaUrl(f) });
   });
   const sizeTier = (card.tier_variations || []).find((t) => t !== colorTier && (t.options || []).length);
 
   const r = card.item_rating || {};
   const ratingCount = r.rating_count?.[0] || 0;
-  const discountPct = card.raw_discount || 0;
   const base = {
     headline: shortName(card.name),
-    tagline: card.shop_name ? `Chính hãng từ shop ${card.shop_name}` : "Deal hot trên Shopee",
+    // Neutral default; the agent's promo-copy.json normally replaces it. No "chính hãng" claim, no sales wording.
+    tagline: "",
     sellingPoints: [],
-    price: card.price_min !== card.price_max ? `${vnd(card.price_min)}+` : vnd(card.price),
-    // Only show a crossed-out price when it is really higher than the current one.
-    priceBefore: Number(card.price_before_discount) > Number(card.price_max || card.price) ? vnd(card.price_before_discount) : "",
-    discount: discountPct ? `-${discountPct}%` : "",
+    // No price, old price or discount in the video (user's rule).
     rating: r.rating_star ? r.rating_star.toFixed(1) : "",
     ratingCount: ratingCount ? `${compact(ratingCount)} đánh giá` : "",
     sold: card.historical_sold ? `${card.historical_sold_text || compact(card.historical_sold)} đã bán` : "",
@@ -72,13 +70,15 @@ function buildProps(product, mediaUrl, copy) {
     variations,
     sizes: sizeTier ? sizeTier.options.slice(0, 6).join(", ") : "",
     variantsTitle: "",
-    cta: "Mua ngay trên Shopee",
-    linkText: product.affiliate_link.replace(/^https?:\/\//, ""),
+    // No call to buy and no affiliate link in the video (user's rule): the link goes in the first comment only.
     accent: "#ee4d2d",
   };
   if (!images.length && has("video_01_thumb.jpg")) base.images = [mediaUrl("video_01_thumb.jpg")];
+  // Slides start at the second image: with fewer than 3 product images, use the variation images as slides too,
+  // so the video still has a slide section (and room for the selling points).
+  if (base.images.length < 3) base.images = [...base.images, ...variations.map((v) => v.image).slice(0, 4)];
   // Copy written by the agent overrides the generated text only (never media/links).
-  const allowed = ["headline", "tagline", "sellingPoints", "cta", "accent", "sizes", "variantsTitle"];
+  const allowed = ["headline", "tagline", "sellingPoints", "accent", "sizes", "variantsTitle"];
   for (const k of allowed) if (copy[k] !== undefined && copy[k] !== "") base[k] = copy[k];
   base.sellingPoints = (base.sellingPoints || []).slice(0, 4);
   return base;

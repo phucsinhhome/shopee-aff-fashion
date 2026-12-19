@@ -21,13 +21,14 @@ Ask these in chat. They are free-text answers, so don't force them into a fixed 
 | 2 | Facebook page id: the part after `facebook.com/` in the page URL, e.g. `mypage.vn` for `https://www.facebook.com/mypage.vn` | letters, digits, dots only. If the page only has `profile.php?id=…`, use that number | `--page-id` |
 | 3 | Facebook page name exactly as Facebook shows it, e.g. `My Page VN` | case and spaces matter: the posting agent checks "Comment as <name>" | `--page-name` |
 | 4 | Chrome: create a new dedicated Chrome profile for automation (recommended), or reuse a user-data folder they already run with `--remote-debugging-port`? | new | step 4 |
-| 5 | Use a Telegram bot to approve posts and get run reports? They'll create the bot in step 7b (2 minutes, needs the Telegram app). Without it, approval is asked in Claude Code instead | yes | step 7b |
+| 5 | Use a Telegram bot to approve posts and get run reports? They can reuse the bot of another pipeline on this machine (step 7b shares it safely) or create one (2 minutes, needs the Telegram app). Without it, approval is asked in Claude Code instead | yes; reuse an existing bot if they have one | step 7b |
+| 6 | Product filter: which product types to promote, as Shopee search keywords, comma-separated (e.g. `váy, áo len, đồ ngủ`), and the minimum number sold a product needs (e.g. `100`) | keywords empty = any product; minimum `0` = none. Commas separate keywords, so a keyword itself can't contain one | `--product-keywords`, `--min-sold` |
 
 Also tell the user up front:
 - They need to log in to **affiliate.shopee.vn** and to the **Facebook account that manages the page** in the automation Chrome window (step 7).
 - They will be asked to run one `sudo` command in a separate WSL terminal (step 3).
-- If they answered yes to question 5: they'll create a Telegram bot with @BotFather and paste its token into the chat (step 7b).
-  The token is stored only in `.env` in the repo, which is git-ignored.
+- If they answered yes to question 5: they'll paste the token of their existing bot, or create one with @BotFather and paste
+  its token (step 7b). The token is stored only in `.env` in the repo, which is git-ignored.
 
 ## 1. Prerequisites
 
@@ -121,11 +122,16 @@ bash setup/configure.sh \
   --page-name "<answer 3>" \
   --chrome-profile "<CHROME_PROFILE>" \
   --chrome-user-data-dir '<CHROME_USER_DATA_DIR>' \
-  --chrome-exe "<CHROME_EXE from step 1>"
+  --chrome-exe "<CHROME_EXE from step 1>" \
+  --product-keywords "<answer 6: keywords>" \
+  --min-sold <answer 6: minimum sold>
 grep -rn '{{' .claude || echo "all placeholders filled"
 ```
 
 Use single quotes around the Windows path so bash keeps the backslashes.
+
+The product filter is applied by the grabber on every run. To change it later, without repeating the other options:
+`bash setup/configure.sh --product-keywords "váy, áo len" --min-sold 200`.
 
 ## 6. Register the Chrome MCP server in Claude Code
 
@@ -187,10 +193,33 @@ set_env() {  # set_env KEY VALUE: replace the line in .env, or add it
 }
 ```
 
-1. **Already set up?** `$TG check`. If it prints `OK …`, tell the user which bot and chat it uses and go to step 8.
-2. **Token.** If `.env` has no working `TELEGRAM_BOT_TOKEN`, ask the user to:
-   open Telegram, message **@BotFather**, send `/newbot`, choose a name and a username ending in `bot`, and paste the token it gives
-   (looks like `123456789:AAH…`). Check the format (`^[0-9]+:[A-Za-z0-9_-]+$`), then:
+**Sharing one bot between pipelines.** Several pipelines on this machine (other copies of this repo, e.g. one per Facebook
+page, or other agent pipelines that use this same `telegram.mjs`) can use **one bot token and one chat**. Telegram lets only one
+program read a bot's updates at a time, so `telegram.mjs` coordinates: while pipelines wait for button presses, one of them
+holds a lock, reads the updates, and copies them to a shared folder; each pipeline picks out its own presses by a random run id,
+and a press for a run that no longer waits is answered "Nút này đã hết hạn". Each message starts with `[<label>]` so the user
+can tell pipelines apart. For this to work:
+- Every pipeline sharing the token must run the current `telegram.mjs` (with `TELEGRAM_SHARED_DIR` support). An older copy
+  polls on its own and makes the others fail with `getUpdates conflict`: update it, or give it its own bot.
+- They must run as the same Linux user in the same WSL distro, so they share `~/.local/state/telegram-bridge/<bot id>/`
+  (override with `TELEGRAM_SHARED_DIR`, the same value in every pipeline). Pipelines on another computer, in another distro,
+  or a separate bot service can't share the token: each of those needs its own bot.
+- Give each pipeline its own label (`TELEGRAM_PIPELINE_NAME`, step 4 below).
+
+1. **Already set up?** `$TG check`. If it prints `OK …`, tell the user which bot, chat and label it uses and go to step 8.
+2. **Token.** If `.env` has no working `TELEGRAM_BOT_TOKEN`:
+   - **Reuse a bot (preferred when they have one):** ask whether another pipeline on this machine already uses a Telegram bot.
+     If so, ask them to paste that token, or, if they tell you the other project's folder, copy its token and chat id
+     from its `.env` without printing them:
+     ```bash
+     OTHER="<other project>/.env"
+     for k in TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID; do set_env $k "$(grep -m1 "^$k=" "$OTHER" | cut -d= -f2-)"; done
+     ```
+     Then skip to step 4 (with a copied chat id, step 3 isn't needed).
+   - **New bot:** ask the user to open Telegram, message **@BotFather**, send `/newbot`, choose a name and a username ending
+     in `bot`, and paste the token it gives (looks like `123456789:AAH…`).
+
+   Check a pasted token's format (`^[0-9]+:[A-Za-z0-9_-]+$`), then:
    ```bash
    set_env TELEGRAM_BOT_TOKEN '<token>'
    ```
@@ -202,12 +231,24 @@ set_env() {  # set_env KEY VALUE: replace the line in .env, or add it
    set_env TELEGRAM_CHAT_ID '<id>'
    ```
    To get messages in a group instead: add the bot to the group, send a message there, and use the group's id (negative number).
-4. **Check:** `$TG check` must print `OK bot @<bot> -> chat <id> (…)`. Then send a test: `$TG send "Kết nối Telegram OK"` and ask the user if it arrived.
+   With a reused bot, the user's chat with it already exists: `chat-id` still lists it if they send `hi` to the bot again.
+   If another pipeline is waiting for a button press at that moment, `chat-id` waits up to 30 s for it, then asks you to retry.
+4. **Label.** Messages start with `[<label>]`; the default is the repo folder's name. Ask the user for a short name for this
+   pipeline if they share the bot (e.g. the Facebook page name); otherwise keep the default.
+   ```bash
+   set_env TELEGRAM_PIPELINE_NAME '<label>'   # skip to keep the folder name
+   ```
+5. **Check:** `$TG check` must print `OK bot @<bot> -> chat <id> (…); label "<label>", shared state …`. If another pipeline
+   is polling the bot at that moment, it says so and still prints `OK`: that is the shared reader, not a conflict.
+   Then send a test: `$TG send "Kết nối Telegram OK"` and ask the user if it arrived with the `[<label>]` prefix.
    - `Unauthorized` / `Not Found`: wrong token, redo 2.
    - `chat not found`: wrong chat id, or the user didn't press Start, redo 3.
    - `a webhook is set`: the bot is used by something else. Ask the user to make a new bot just for this.
+   - `getUpdates conflict`: something outside the shared setup reads this bot (another computer, a bot service, or a pipeline
+     with an older `telegram.mjs`). Update that pipeline's `telegram.mjs`, stop the other program, or use a new bot.
 
-Use this bot only for this repo: if another program also reads its updates (polling or webhook), the approval buttons won't reach the pipeline.
+Share the bot only with pipelines that run the current `telegram.mjs` on this machine (see above). If any other program reads
+its updates (polling or webhook), the approval buttons won't reach the pipelines.
 
 ## 8. Verify
 
@@ -236,8 +277,9 @@ Tell the user:
 | Linux Node | `~/.local/opt/node/bin` |
 | Chrome DevTools port | `127.0.0.1:9333` (fixed in skills and scripts) |
 | Chrome launcher / MCP | `~/.local/bin/chrome-mcp-wsl`, registered as MCP server `chrome` (user scope) |
-| User values | `setup/local.env` (git-ignored), applied by `setup/configure.sh` |
-| Telegram bot | `.env` (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`), helper `.claude/skills/shopee-pipeline/scripts/telegram.mjs` |
+| User values | `setup/local.env` (git-ignored), applied by `setup/configure.sh`. Includes the product filter `PRODUCT_KEYWORDS` / `MIN_SOLD` |
+| Telegram bot | `.env` (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, optional `TELEGRAM_PIPELINE_NAME` label), helper `.claude/skills/shopee-pipeline/scripts/telegram.mjs` |
+| Shared Telegram state | `~/.local/state/telegram-bridge/<bot id>/` (poller lock, saved offset, update spool), shared by every pipeline using the bot; `TELEGRAM_SHARED_DIR` overrides the parent folder |
 | Login + fan page check | `setup/check_logins.mjs` (`--switch` switches Facebook into the page) |
 | Readiness check | `setup/check.sh` (`--no-chrome` skips the browser checks) |
 | Product folders | `data/<affiliate code>_<product name>/` |

@@ -14,7 +14,7 @@ const CDP = process.env.CDP_URL || 'http://127.0.0.1:9333';
 const SWITCH = process.argv.includes('--switch');
 const env = Object.fromEntries((existsSync('setup/local.env') ? readFileSync('setup/local.env', 'utf8') : '')
   .split('\n').map((l) => l.match(/^([A-Z_]+)=(.*)$/)).filter(Boolean)
-  .map(([, k, v]) => [k, v.replace(/^(['"])(.*)\1$/, '$2')]));
+  .map(([, k, v]) => [k, /^"/.test(v) ? v.slice(1, -1).replace(/\\(.)/g, '$1') : v.replace(/^'(.*)'$/, '$1')]));
 const PAGE_ID = env.FB_PAGE_ID;
 const PAGE_NAME = env.FB_PAGE_NAME;
 let fail = 0;

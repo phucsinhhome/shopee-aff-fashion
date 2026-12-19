@@ -7,9 +7,6 @@ export const promoSchema = z.object({
   headline: z.string(), // short, punchy product title (≤ ~40 chars)
   tagline: z.string(), // one-line hook shown under the headline
   sellingPoints: z.array(z.string()).max(4), // shown one per image slide
-  price: z.string(), // "₫169.000"
-  priceBefore: z.string(), // "₫229.000" or ""
-  discount: z.string(), // "-26%" or ""
   rating: z.string(), // "4.8" or ""
   ratingCount: z.string(), // "2.4k đánh giá" or ""
   sold: z.string(), // "10k+ đã bán" or ""
@@ -18,8 +15,6 @@ export const promoSchema = z.object({
   variations: z.array(z.object({ label: z.string(), image: z.string() })),
   sizes: z.string(), // "S, M, L, XL" or ""
   variantsTitle: z.string(), // heading of the colour grid, e.g. "4 màu dễ phối"
-  cta: z.string(), // "Bấm link mua ngay!"
-  linkText: z.string(), // "s.shopee.vn/9pgPl3aPt5"
   accent: z.string(), // brand color, e.g. "#ee4d2d"
 });
 

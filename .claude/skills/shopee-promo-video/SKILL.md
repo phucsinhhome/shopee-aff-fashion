@@ -24,7 +24,7 @@ for d in data/*/; do [ -f "$d/product.json" ] && { [ -f "$d/output/promo.mp4" ] 
 Default: the TODO folders. Redo DONE folders only when the user asks.
 
 **Captions only** (the user asks just for captions/comments, or the video exists but the 4 social files don't):
-skip section 2 and per-product steps 2–4. Do per-product step 1 (read the data) and step 5 yourself. It's text only, so no subagents are needed.
+skip section 2 and per-product steps 2–4. Do per-product step 1 (read the data), step 5 and step 6 yourself. It's text only, so no subagents are needed.
 Check for missing files with `ls "<folder>"/output/{facebook,tiktok}_{caption,comment}.md`.
 
 ## 2. Prepare once (main session, before any render)
@@ -55,17 +55,25 @@ If Chrome fails with `libnss3.so`/`libnspr4.so` missing, ask the user to run
      "tagline": "≤ 45 chars, one concrete hook",
      "sellingPoints": ["≤ 26 chars each", "2–4 items, one per image slide, in image order"],
      "variantsTitle": "≤ 22 chars, colour-grid heading, e.g. '4 màu dễ phối'",
-     "cta": "≤ 22 chars, e.g. 'Mua ngay trên Shopee'",
      "accent": "optional hex colour that suits the product (default #ee4d2d)",
-     "sizes": "optional, ≤ 50 chars, overrides the size line"
+     "sizes": "optional, ≤ 50 chars, overrides the size line",
+     "skipImages": ["optional: image_01.jpg", "seller photos with a promo banner to leave out"]
    }
    ```
    Rules:
    - Write natural Vietnamese, specific to what the data and images show.
+   - Decide the marketing angle first (`social-posts.md`, "Think like a marketer"): the headline/tagline carry that hook,
+     and the selling points are benefits people feel, not specs.
    - Don't invent facts: no made-up material, certification or "chính hãng" claim unless the data or a banner image says so.
    - No emoji, because the font can't render them.
+   - No call to buy, no link, no price and no discount in the video ("mua ngay", "chốt đơn", "link ở…", "giảm 20%", "chỉ 99k"):
+     the template shows none, and the copy must not add them. The video ends on the product photo, its name and the rating/sold line.
+     The affiliate link only goes in the first comment.
    - Slides use images 2–9 in order (`image_02.jpg`…). Selling point *i* appears over image *i+1*, so match each point to its image.
      A product with only 3 images gets only 2 slides, so give 2 points.
+   - Before writing, check every `image_*.jpg` and `variation_*` for seller promo text drawn on the photo (price, "giảm", "sale",
+     "deal", "voucher", "freeship", "mua 1 tặng 1"). List those files in `skipImages`: they are left out of the video, and the
+     remaining images shift up (so the first kept image is the intro/outro photo and slides start at the second kept one).
 3. Render. Never pass `--rebuild` while another render may be running, and don't edit `remotion-promo/`.
    ```bash
    PATH=$HOME/.local/opt/node/bin:$PATH node remotion-promo/scripts/render-product.mjs "data/<product folder>"
@@ -76,7 +84,9 @@ If Chrome fails with `libnss3.so`/`libnspr4.so` missing, ask the user to run
    PATH=$HOME/.local/opt/node/bin:$PATH remotion-promo/node_modules/.bin/remotion ffmpeg -loglevel error -y -ss <sec> -i "data/<product folder>/output/promo.mp4" -frames:v 1 -vf scale=360:-1 <frames dir>/<name>.png
    ```
    (view the PNGs with Read; the bundled ffmpeg has no `hstack`, so view frames one by one).
-   Check that no text is cut off or overflowing, the images loaded, and the prices are right.
+   Check that no text is cut off or overflowing, the images loaded, the rating/sold numbers are right, and no price,
+   discount, buy button, link or seller promo banner (voucher, freeship, deal) appears anywhere. A banner in a photo:
+   add that file to `skipImages` and render again.
    If text overflows, shorten `promo-copy.json` and render again, at most 2 retries.
 5. Write the social posts by following `.claude/skills/shopee-promo-video/social-posts.md`. Read it fully; it has the policy rules.
    The output is `output/facebook_caption.md`, `facebook_comment.md`, `tiktok_caption.md` and `tiktok_comment.md`. Then run:
@@ -84,6 +94,16 @@ If Chrome fails with `libnss3.so`/`libnspr4.so` missing, ask the user to run
    bash .claude/skills/shopee-promo-video/check_social.sh "data/<product folder>"
    ```
    Fix every FAIL and run it again until all 4 files show `ok`.
+6. Pick the music with the script (don't choose songs yourself). The video stays silent: the poster adds the songs with
+   Facebook's "Add music", so never put audio files into the render.
+   ```bash
+   ~/.local/opt/node/bin/node .claude/skills/shopee-promo-video/scripts/pick_songs.mjs "data/<product folder>"
+   ```
+   It picks 3 songs **at random** from the fast, fun Vietnamese trending songs in `data/trending_songs.json` (researched by
+   the orchestrator, `shopee-pipeline` step 2.1), skipping songs the last few products used, and writes `output/music.json`
+   (`songs` with `title`, `artist` and an optional `version` such as "Nam Con Remix", plus fallback `queries`).
+   Don't edit `songs`; rerunning the script is the only way to re-roll. If it prints `ERR`, report it.
+   Run `check_social.sh` again: it also checks `music.json`.
 
 ## 4. Report
 
@@ -100,4 +120,4 @@ Then re-render the affected products.
 
 - Open shopee.vn pages or a browser. Everything needed is in the product folder.
 - Copy media into `remotion-promo/public/`. Rendering serves each product's `media/` over a temporary local HTTP server.
-- Change `affiliate link`, prices or images through `promo-copy.json`. Only the text keys listed above are used.
+- Change `affiliate link`, prices or images through `promo-copy.json`. Only the text keys listed above, plus `skipImages`, are used.

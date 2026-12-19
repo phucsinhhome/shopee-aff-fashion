@@ -24,7 +24,7 @@ Product folders live in `data/<code>_<name>/`. Files on disk are the hand-off be
 | Arg | Default | Meaning |
 |---|---|---|
 | `count` | 1 | products to grab in step 1 |
-| `keyword` | none | passed to step 1 |
+| `keyword` | saved filter | passed to step 1. Without it, step 1 uses the product filter saved at setup (keywords and minimum sold count in `setup/local.env`) |
 | `platforms` | every platform marked **ready** below | where to post |
 | `workers` | 2 | max parallel `promo_video_maker` agents. Rendering is CPU-heavy, so don't go above 3 |
 | `from` | `pick` | `video`: skip step 1 and use the TODO folders (or `folders`). `post`: skip steps 1–2 |
@@ -41,6 +41,8 @@ final report there (step 4). The helper is `.claude/skills/shopee-pipeline/scrip
 At the start of a run, check it once: `node .claude/skills/shopee-pipeline/scripts/telegram.mjs check` must print `OK …`.
 If it fails (no `.env`, bad token, webhook set), say so in one line and fall back to AskUserQuestion for step 3 and to
 chat only for step 4. Don't stop the run because of it.
+The bot may be shared with other pipelines on this machine: `OK …; another pipeline … is polling it now` is normal, and
+`ask`/`alert` coordinate with them on their own (see `INSTALL.md` step 7b). Never kill another pipeline's `telegram.mjs`.
 
 Optionally send a short progress line after steps 1 and 2 (`telegram.mjs send "…"`), e.g. `Đã render 3/3 video, chờ duyệt.`
 When a step needs the user to act on the computer (e.g. Shopee's anti-bot challenge in step 1), use `telegram.mjs alert`,
@@ -98,6 +100,21 @@ Folders: step 1's list, or `folders`, or the TODO list from the `shopee-promo-vi
    PATH=$HOME/.local/opt/node/bin:$PATH node remotion-promo/scripts/render-product.mjs --bundle-only
    ```
    Agents never rebuild, so the bundle must exist first.
+1.1 **Research trending songs in Vietnam, once per run, yourself** (subagents may not have web search). Skip it if
+   `data/trending_songs.json` has `researched_on` within the last 3 days.
+   - Search the web (several searches in one turn), e.g. "nhạc trend tiktok việt nam tháng <month> <year>",
+     "top bài hát thịnh hành Zing MP3 tuần này", "Spotify Top 50 Vietnam". Use extended search if standard results are thin or old.
+   - The user wants **fast, fun Vietnamese** songs. Keep 10–15 Vietnamese songs that current sources agree on (TikTok
+     Vietnam chart, Zing MP3, Spotify Vietnam), with **at least 8 tagged `fast` or `fun`** (remix, speed-up, dance tempo,
+     bright V-pop). Prefer the TikTok-trending version (e.g. "Nam Con Remix") and record it as `version`. Tag slow songs
+     `chill` / `ballad`: they are never picked. Don't fill gaps from memory.
+   - Write `data/trending_songs.json` (git-ignored):
+     ```json
+     {"researched_on": "YYYY-MM-DD", "sources": ["url", "…"],
+      "songs": [{"title": "base title", "version": "Remix name or ''", "artist": "exact artist", "lang": "vi",
+                 "energy": "fast | fun | chill | ballad", "source": "chart and rank"}]}
+     ```
+   - Each `promo_video_maker` runs `pick_songs.mjs`, which picks at random from the fast/fun songs in that file.
 2. Split the folders round-robin across `min(workers, number of folders)` agents (letters a, b, c).
    With a single folder, still use one agent, so the main context stays small.
 3. Launch them **all in one message**: `subagent_type: "promo_video_maker"`, `run_in_background: true`. Give each:

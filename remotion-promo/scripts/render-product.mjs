@@ -58,7 +58,8 @@ function buildProps(product, mediaUrl, copy) {
   const discountPct = card.raw_discount || 0;
   const base = {
     headline: shortName(card.name),
-    tagline: card.shop_name ? `Chính hãng từ shop ${card.shop_name}` : "Deal hot trên Shopee",
+    // Neutral default; the agent's promo-copy.json normally replaces it. No "chính hãng" claim, no sales wording.
+    tagline: "",
     sellingPoints: [],
     price: card.price_min !== card.price_max ? `${vnd(card.price_min)}+` : vnd(card.price),
     // Only show a crossed-out price when it is really higher than the current one.
@@ -72,8 +73,7 @@ function buildProps(product, mediaUrl, copy) {
     variations,
     sizes: sizeTier ? sizeTier.options.slice(0, 6).join(", ") : "",
     variantsTitle: "",
-    cta: "Mua ngay trên Shopee",
-    linkText: product.affiliate_link.replace(/^https?:\/\//, ""),
+    // No call to buy and no affiliate link in the video (user's rule): the link goes in the first comment only.
     accent: "#ee4d2d",
   };
   if (!images.length && has("video_01_thumb.jpg")) base.images = [mediaUrl("video_01_thumb.jpg")];
@@ -81,7 +81,7 @@ function buildProps(product, mediaUrl, copy) {
   // so the video still has a slide section (and room for the selling points).
   if (base.images.length < 3) base.images = [...base.images, ...variations.map((v) => v.image).slice(0, 4)];
   // Copy written by the agent overrides the generated text only (never media/links).
-  const allowed = ["headline", "tagline", "sellingPoints", "cta", "accent", "sizes", "variantsTitle"];
+  const allowed = ["headline", "tagline", "sellingPoints", "accent", "sizes", "variantsTitle"];
   for (const k of allowed) if (copy[k] !== undefined && copy[k] !== "") base[k] = copy[k];
   base.sellingPoints = (base.sellingPoints || []).slice(0, 4);
   return base;

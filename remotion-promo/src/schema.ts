@@ -18,8 +18,6 @@ export const promoSchema = z.object({
   variations: z.array(z.object({ label: z.string(), image: z.string() })),
   sizes: z.string(), // "S, M, L, XL" or ""
   variantsTitle: z.string(), // heading of the colour grid, e.g. "4 màu dễ phối"
-  cta: z.string(), // "Bấm link mua ngay!"
-  linkText: z.string(), // "s.shopee.vn/9pgPl3aPt5"
   accent: z.string(), // brand color, e.g. "#ee4d2d"
 });
 

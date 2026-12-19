@@ -27,8 +27,6 @@ const sample: PromoProps = {
   ],
   sizes: "S, M, L, XL",
   variantsTitle: "4 màu dễ phối",
-  cta: "Mua ngay trên Shopee",
-  linkText: "s.shopee.vn/xxxx",
   accent: "#ee4d2d",
 };
 

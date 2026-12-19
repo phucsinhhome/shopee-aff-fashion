@@ -55,7 +55,6 @@ If Chrome fails with `libnss3.so`/`libnspr4.so` missing, ask the user to run
      "tagline": "≤ 45 chars, one concrete hook",
      "sellingPoints": ["≤ 26 chars each", "2–4 items, one per image slide, in image order"],
      "variantsTitle": "≤ 22 chars, colour-grid heading, e.g. '4 màu dễ phối'",
-     "cta": "≤ 22 chars, e.g. 'Mua ngay trên Shopee'",
      "accent": "optional hex colour that suits the product (default #ee4d2d)",
      "sizes": "optional, ≤ 50 chars, overrides the size line"
    }
@@ -64,6 +63,8 @@ If Chrome fails with `libnss3.so`/`libnspr4.so` missing, ask the user to run
    - Write natural Vietnamese, specific to what the data and images show.
    - Don't invent facts: no made-up material, certification or "chính hãng" claim unless the data or a banner image says so.
    - No emoji, because the font can't render them.
+   - No call to buy and no link in the video ("mua ngay", "chốt đơn", "link ở…"): the video ends on the product, price and rating.
+     The affiliate link only goes in the first comment.
    - Slides use images 2–9 in order (`image_02.jpg`…). Selling point *i* appears over image *i+1*, so match each point to its image.
      A product with only 3 images gets only 2 slides, so give 2 points.
 3. Render. Never pass `--rebuild` while another render may be running, and don't edit `remotion-promo/`.

@@ -1,13 +1,12 @@
 import React from "react";
 import { AbsoluteFill, Img, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import { PromoProps } from "../schema";
-import { BlurBackdrop, clamp, fontFamily, Pill } from "./common";
+import { BlurBackdrop, fontFamily, Pill } from "./common";
 
 export const OutroScene: React.FC<{ p: PromoProps }> = ({ p }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const inn = (delay: number) => spring({ frame: frame - delay, fps, config: { damping: 200 } });
-  const pulse = 1 + 0.06 * Math.sin((frame / fps) * Math.PI * 2 * 1.2) * interpolate(frame, [40, 50], [0, 1], clamp);
   const stats = [p.rating ? `${p.rating}${p.ratingCount ? ` (${p.ratingCount})` : ""}` : "", p.sold].filter(Boolean).join("  |  ");
 
   return (
@@ -37,10 +36,6 @@ export const OutroScene: React.FC<{ p: PromoProps }> = ({ p }) => {
             {stats}
           </div>
         ) : null}
-        <Pill bg={p.accent} size={70} style={{ scale: String(inn(28) * pulse), marginTop: 20 }}>
-          {p.cta}
-        </Pill>
-        <div style={{ fontSize: 44, fontWeight: 700, color: "white", opacity: inn(36) }}>Link: {p.linkText}</div>
       </AbsoluteFill>
     </AbsoluteFill>
   );

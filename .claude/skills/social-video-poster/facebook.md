@@ -63,7 +63,17 @@ Do this before opening Facebook.
    It prints `file picker intercepted`, then `ok … input_accept="video/…"`. `files=[]` can be normal: Facebook swaps the
    input once it has read the file. Judge by the page, not by that list.
    If it says `expected 1 "Create reel" button, found 0`, the page is still loading: wait for the button and run it again.
-4. Setting the file opens a **full-page editor** at `https://www.facebook.com/reels/create` with two steps, **Edit › Settings**.
+   **Since 2026-12-19 the click may load a new page** (`https://www.facebook.com/reels/create`) instead of a modal. That page
+   first shows a "What's on your mind, <page>?" box, an **"Add video / or drag and drop"** box and a disabled "Next". The script
+   notices the navigation (`page is navigating; waiting for it to load`, then `waiting for the upload input …`) and sets
+   the file on the new page. If it still ends in `ERR`
+   (e.g. `Cannot find context with specified id` or `no video file input found`) and the tab is now on `/reels/create`
+   showing "Add video", run it once more **without `--click`**, on that tab:
+   ```bash
+   ~/.local/opt/node/bin/node .claude/skills/social-video-poster/scripts/set_video_file.mjs "data/<product>/output/promo.mp4" "reels/create"
+   ```
+   It must print `ok … input_accept="video/…"`. Never click "Add video" yourself (it opens a Windows file picker).
+4. Setting the file opens (or fills) a **full-page editor** at `https://www.facebook.com/reels/create` with two steps, **Edit › Settings**.
    The upload goes "Uploading 0%" → (sometimes) "Checking for copyrighted content" → **"Your reel is safe to publish!"**,
    which usually takes about 30 s. Use `wait_for` on the text "safe to publish" only, max 90 s per call (waiting on
    "copyright" matches the checking message itself). Foreground `sleep` is blocked.
@@ -90,7 +100,9 @@ Do this before opening Facebook.
       the inner `Play or pause …` button only previews. The library has **both commercial hits and royalty-free tracks**
       (2026-12-14: "Golden" by HUNTR/X was found and used). Typing in the search box updates the list, but results can
       take **up to ~12 s**, with an empty list meanwhile (no submit button, no "no results" message). After typing,
-      `wait_for` the text `reels ·` (timeout 15 s) before judging a search; never conclude "not found" from an empty list.
+      `wait_for` the **artist name followed by " ·"** (e.g. `GREY D ·`, timeout 15 s) before judging a search. Don't wait
+      for `reels ·`: the "For you" list already contains it, so that wait returns at once (seen 2026-12-19).
+      If the wait times out, the song isn't there; never conclude "not found" from an empty list without that wait.
    3. For each song in `music.json`'s `songs`, in order: clear the box, type `<title> <artist>`, and take the first row
       whose label contains **both** the title and the artist (ignore case and accents; the artist may be one of several
       listed, e.g. "Golden HUNTR/X, EJAE, AUDREY NUNA, …"). Prefer the original over covers, remixes and other-language
@@ -126,9 +138,13 @@ Do this before opening Facebook.
    - "Remixing and use of original audio"
 
    There's no Instagram cross-post or branded-content option here. If one appears, leave it unticked.
+   While the step loads it may briefly show "Monetization Earn money on your content." before "Add product" (2026-12-19).
+   Wait until the list above is shown and leave Monetization alone.
 8. The buttons are "Save as draft" (icon only), "Schedule" and "Post". Take a screenshot of the final form, then click **Post** once.
    The tab goes back to `/{{FB_PAGE_ID}}/reels/` with the alerts "Your Post is successfully shared with EVERYONE" and
    "Your post is being processed. We'll let you know when it's ready to view."
+   **Or** (seen 2026-12-19) it goes to the home feed `https://www.facebook.com/` and those alerts never show, so a `wait_for`
+   on them times out. That's not a failure: **don't click Post again.** Go to step 4 and look for the new reel in the Reels tab.
 
 ### 4. Find the Reel URL
 
@@ -138,6 +154,8 @@ Do this before opening Facebook.
    Open it. The reel viewer also loads the next, unrelated reel in the snapshot: use the right-hand panel, which holds
    "View insights" and the "Comment as {{FB_PAGE_NAME}}" box. It shows the caption's first line plus "… See more", "View insights" and "Boost reel".
    Record `https://www.facebook.com/reel/<id>`. The "View insights" link holds a separate post/content id, which is worth noting.
+   The panel may have no "View insights" link (2026-12-19: only the caption, "See more", "Comments" and "No comments yet").
+   Then skip the content id; the reel URL is enough.
 3. If it isn't there after about 5 minutes, check notifications.
    **Don't post again.** Check notifications / Professional dashboard → Content if needed.
 

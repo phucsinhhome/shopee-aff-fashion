@@ -8,6 +8,8 @@
 //   ~/.local/opt/node/bin/node .claude/skills/social-video-poster/scripts/set_video_file.mjs "data/<product>/output/promo.mp4" [tab-url-substring]
 // Add --click "Create reel" to have the script click that button itself. It intercepts the file picker the button opens,
 // so no Windows "Open" window appears (one opened by a normal click stays on the user's screen after the upload).
+// Since 2026-12-19 that click may load a new page (facebook.com/reels/create) instead of opening a modal. The script
+// then waits for the new page and retries finding the input for up to 20 s ("Cannot find context" is retried).
 // The path may be relative, /mnt/c/... or C:\....
 // tab-url-substring defaults to "facebook.com". The newest matching tab is used.
 
@@ -42,9 +44,15 @@ const send = (method, params = {}) => new Promise((res, rej) => {
 });
 let onChooser;
 const chooser = new Promise((res) => { onChooser = res; });
+// Main-frame navigation after the click (Facebook's "Create reel" may load /reels/create): the input on the old page
+// is about to vanish, so wait for the new page's load event before looking for the input.
+let navStarted = false, onLoaded;
+const loaded = new Promise((res) => { onLoaded = res; });
 ws.onmessage = (e) => {
   const m = JSON.parse(e.data);
   if (m.method === "Page.fileChooserOpened") onChooser(m.params);
+  if (m.method === "Page.frameStartedLoading" || (m.method === "Page.frameNavigated" && !m.params.frame.parentId)) navStarted = true;
+  if (m.method === "Page.loadEventFired") onLoaded();
   const p = m.id && pending.get(m.id);
   if (p) { pending.delete(m.id); m.error ? p.rej(new Error(JSON.stringify(m.error))) : p.res(m.result); }
 };
@@ -69,8 +77,14 @@ ws.onopen = async () => {
       // No picker within 5 s is fine: the older flow opens a modal instead, and its input is found below.
       const opened = await Promise.race([chooser, new Promise((res) => setTimeout(res, 5000))]);
       console.log(opened ? "file picker intercepted" : "no file picker requested");
+      // Give a navigation triggered by the click a moment to start, then wait for the new page to load (max 15 s).
+      if (opened) await new Promise((r) => setTimeout(r, 2000));
+      if (navStarted) {
+        console.log("page is navigating; waiting for it to load");
+        await Promise.race([loaded, new Promise((r) => setTimeout(r, 15000))]);
+      }
     }
-    const { result } = await send("Runtime.evaluate", {
+    const findInput = () => send("Runtime.evaluate", {
       expression: isImage ? `(() => {
         // Only the thumbnail dialog's own input (accept ".png,.jpg,.jpeg"). The page's "Add cover photo" input
         // (accept "image/*,...") changes the page's banner, so there is no fallback to other image inputs.
@@ -90,7 +104,20 @@ ws.onopen = async () => {
         return (dialog && videoOnly(dialog)) || videoOnly(document) || (dialog && anyVideo(dialog)) || anyVideo(document);
       })()`,
     });
-    if (!result.objectId) throw new Error(isImage ? "no thumbnail input found; is the \"Choose a thumbnail\" dialog open?" : "no video file input found; is the upload dialog open?");
+    // After a click the page may navigate: its old execution context is gone ("Cannot find context with specified id")
+    // and the new page needs a moment to render the input. Retry both for up to 20 s.
+    let result;
+    for (let tries = 0, deadline = Date.now() + (clickLabel ? 20000 : 0); ; tries++) {
+      try {
+        ({ result } = await findInput());
+        if (result.objectId || Date.now() > deadline) break;
+      } catch (e) {
+        if (!/context|Execution context was destroyed|Inspected target navigated/i.test(e.message) || Date.now() > deadline) throw e;
+      }
+      await new Promise((r) => setTimeout(r, 750));
+      if (tries === 0 && clickLabel) console.log("waiting for the upload input (the page may have navigated)");
+    }
+    if (!result?.objectId) throw new Error(isImage ? "no thumbnail input found; is the \"Choose a thumbnail\" dialog open?" : "no video file input found; is the upload dialog open?");
     const acc = await send("Runtime.callFunctionOn", { objectId: result.objectId, functionDeclaration: "function() { return this.accept }", returnByValue: true });
     await send("DOM.setFileInputFiles", { files: [winPath], objectId: result.objectId });
     // Facebook may replace the input as soon as it reads the file, so an empty list here doesn't mean the upload failed:

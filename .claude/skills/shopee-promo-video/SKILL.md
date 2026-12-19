@@ -96,11 +96,13 @@ If Chrome fails with `libnss3.so`/`libnspr4.so` missing, ask the user to run
    }
    ```
    Rules:
-   - `songs`: 2–4 songs that are **trending on Reels/TikTok right now** and fit the product and its audience: bright,
-     upbeat songs for young casual wear; soft, chill or acoustic songs for elegant dresses, gifts for mom, autumn-winter
-     sets and care products. Best first. Use exact titles and artists as they appear on the platforms.
-   - If a web search tool is available, do **one** search per run for what is trending now (e.g.
-     "nhạc trend reels tiktok tháng <month> <year>") and reuse the result for all your products. Otherwise use what you know.
+   - `songs`: 2–4 songs that are **trending in Vietnam right now** (TikTok/Reels Vietnam, Zing MP3, Spotify Vietnam
+     charts) and fit the product and its audience: bright, upbeat songs for young casual wear; soft, chill or acoustic
+     songs for elegant dresses, sleepwear, gifts for mom, autumn-winter sets and care products. Best first. Use exact
+     titles and artists as they appear on the platforms. Prefer Vietnamese hits; global hits only if they are on the Vietnam charts.
+   - **Pick from `data/trending_songs.json`**, the list the orchestrator researched for this run (see the
+     `shopee-pipeline` skill, step 2.1). Don't pick songs from memory: what was trending at your training time is stale.
+     If the file is missing or its `researched_on` is more than 7 days old, research it yourself the same way and write the file.
    - Facebook's "Add music" has commercial hits (e.g. "Golden" by HUNTR/X was found on 2026-12-14) and royalty-free
      tracks. Not every song is licensed there, so make the last song a popular royalty-free track as a backup, and keep
      `queries` useful as the final fallback.

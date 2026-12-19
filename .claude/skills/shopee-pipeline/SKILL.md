@@ -98,6 +98,18 @@ Folders: step 1's list, or `folders`, or the TODO list from the `shopee-promo-vi
    PATH=$HOME/.local/opt/node/bin:$PATH node remotion-promo/scripts/render-product.mjs --bundle-only
    ```
    Agents never rebuild, so the bundle must exist first.
+1.1 **Research trending songs in Vietnam, once per run, yourself** (subagents may not have web search). Skip it if
+   `data/trending_songs.json` has `researched_on` within the last 3 days.
+   - Search the web (several searches in one turn), e.g. "nhạc trend tiktok việt nam tháng <month> <year>",
+     "top bài hát thịnh hành Zing MP3 tuần này", "Spotify Top 50 Vietnam". Use extended search if standard results are thin or old.
+   - Keep 10–15 songs that several current sources agree on. Mostly Vietnamese hits, plus global hits that are on the Vietnam charts.
+     Note each song's mood. Don't fill gaps from memory.
+   - Write `data/trending_songs.json` (git-ignored):
+     ```json
+     {"researched_on": "YYYY-MM-DD", "sources": ["url", "…"],
+      "songs": [{"title": "exact title", "artist": "exact artist", "mood": "sôi động | chill | ballad | …"}]}
+     ```
+   - Tell each `promo_video_maker` to pick its songs from that file.
 2. Split the folders round-robin across `min(workers, number of folders)` agents (letters a, b, c).
    With a single folder, still use one agent, so the main context stays small.
 3. Launch them **all in one message**: `subagent_type: "promo_video_maker"`, `run_in_background: true`. Give each:

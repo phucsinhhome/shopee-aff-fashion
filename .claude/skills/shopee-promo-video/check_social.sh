@@ -15,7 +15,18 @@ for dir in "$@"; do
       *_comment) grep -qF "$link" <<<"$txt" || probs+=("affiliate link missing") ;;
       *_caption) grep -q 'http' <<<"$txt" && probs+=("caption contains a URL") ;;
     esac
-    grep -qiE 'tiepthilienket|quangcao|affiliate|tiếp thị liên kết' <<<"$txt" || probs+=("no disclosure")
+    case $f in
+      facebook_caption) grep -qi '#tiepthilienket' <<<"$txt" || probs+=("no #tiepthilienket disclosure tag") ;;
+      tiktok_caption) grep -qi '#quangcao' <<<"$txt" || probs+=("no #quangcao disclosure tag") ;;
+      *_comment) grep -qiE 'affiliate|tiếp thị liên kết|hoa hồng' <<<"$txt" && probs+=("comment talks about affiliate/commission") ;;
+    esac
+    # Tone (social-posts.md): no price, no buying push, no first-hand use claims.
+    price=$(sed -E 's/đánh giá//gI' <<<"$txt" | grep -oiE '[0-9][0-9.,]*[[:space:]]?(₫|đ|k|nghìn|ngàn|triệu)([^[:alpha:]]|$)|₫[0-9]|giá|giảm|sale|voucher|deal' | sort -u | paste -sd, -)
+    [ -n "$price" ] && probs+=("mentions price: $price")
+    push=$(grep -oiE 'mua ngay|chốt đơn|đặt hàng|link mua|săn ngay|inbox|order|mua đi' <<<"$txt" | sort -u | paste -sd, -)
+    [ -n "$push" ] && probs+=("buying push: $push")
+    fake=$(grep -oiE 'mình (đã )?(mua|mặc thử|dùng|xài|mặc) (về|rồi|thử|được)|mua về mặc' <<<"$txt" | sort -u | paste -sd, -)
+    [ -n "$fake" ] && probs+=("first-hand claim: $fake")
     tags=$(grep -oE '#[[:alnum:]_]+' <<<"$txt" | wc -l)
     [ "$f" = facebook_caption ] && { [ "$tags" -ge 3 ] && [ "$tags" -le 5 ] || probs+=("hashtags=$tags (want 3-5)"); }
     [ "$f" = tiktok_caption ] && { [ "$tags" -ge 4 ] && [ "$tags" -le 6 ] || probs+=("hashtags=$tags (want 4-6)"); }

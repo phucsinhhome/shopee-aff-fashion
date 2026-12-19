@@ -30,5 +30,7 @@ data/<code>_<name> | failed | <short reason>
 ```
 
 Step 6 is the music suggestion `output/music.json` (trending songs the poster searches in Facebook's "Add music"); don't add audio to the video.
+Pick the songs from `data/trending_songs.json` (Vietnam's current trending songs, researched by the orchestrator), not from memory.
+Captions and comments follow `social-posts.md`: no price, no buying push, a friendly page-voice comment with emojis, never a fake first-hand review.
 A folder is `ok` only when `output/promo.mp4` exists, the frames look right, and `check_social.sh` shows all 4 social files and `music.json` `ok`.
 Put anything the orchestrator should know (text you shortened, template bugs, missing images) above the block.

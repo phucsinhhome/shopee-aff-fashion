@@ -28,7 +28,6 @@ const opt = (n, d) => (args.includes(`--${n}`) ? args[args.indexOf(`--${n}`) + 1
 const concurrency = Number(opt("concurrency", Math.max(1, Math.floor(os.cpus().length / 2))));
 
 // ---------- props ----------
-const vnd = (raw) => (raw == null || raw === "" || raw === "0" ? "" : `₫${Math.round(Number(raw) / 100000).toLocaleString("vi-VN")}`);
 const compact = (n) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1).replace(".0", "")}k` : String(n));
 
 function shortName(name) {
@@ -55,16 +54,12 @@ function buildProps(product, mediaUrl, copy) {
 
   const r = card.item_rating || {};
   const ratingCount = r.rating_count?.[0] || 0;
-  const discountPct = card.raw_discount || 0;
   const base = {
     headline: shortName(card.name),
     // Neutral default; the agent's promo-copy.json normally replaces it. No "chính hãng" claim, no sales wording.
     tagline: "",
     sellingPoints: [],
-    price: card.price_min !== card.price_max ? `${vnd(card.price_min)}+` : vnd(card.price),
-    // Only show a crossed-out price when it is really higher than the current one.
-    priceBefore: Number(card.price_before_discount) > Number(card.price_max || card.price) ? vnd(card.price_before_discount) : "",
-    discount: discountPct ? `-${discountPct}%` : "",
+    // No price, old price or discount in the video (user's rule).
     rating: r.rating_star ? r.rating_star.toFixed(1) : "",
     ratingCount: ratingCount ? `${compact(ratingCount)} đánh giá` : "",
     sold: card.historical_sold ? `${card.historical_sold_text || compact(card.historical_sold)} đã bán` : "",

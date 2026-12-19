@@ -1,7 +1,7 @@
 import React from "react";
 import { AbsoluteFill, Easing, Img, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import { PromoProps } from "../schema";
-import { BlurBackdrop, clamp, fontFamily, Pill } from "./common";
+import { BlurBackdrop, clamp, fontFamily } from "./common";
 
 // Ken Burns moves, cycled per slide so consecutive images move differently.
 const MOVES = [
@@ -40,11 +40,6 @@ export const ImageSlide: React.FC<{ p: PromoProps; src: string; index: number; c
             }}
           />
         </div>
-      </AbsoluteFill>
-      <AbsoluteFill style={{ alignItems: "flex-start", padding: "130px 70px" }}>
-        <Pill bg="rgba(255,255,255,0.95)" color={p.accent} size={52}>
-          {p.price}
-        </Pill>
       </AbsoluteFill>
       {caption ? (
         <AbsoluteFill style={{ justifyContent: "flex-end", alignItems: "center", padding: "0 80px 170px" }}>

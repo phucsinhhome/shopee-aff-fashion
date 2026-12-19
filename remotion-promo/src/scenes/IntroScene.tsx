@@ -1,12 +1,11 @@
 import React from "react";
 import { AbsoluteFill, Easing, Img, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import { PromoProps } from "../schema";
-import { BlurBackdrop, clamp, fontFamily, Pill } from "./common";
+import { BlurBackdrop, clamp, fontFamily } from "./common";
 
 export const IntroScene: React.FC<{ p: PromoProps }> = ({ p }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
-  const pop = spring({ frame: frame - 8, fps, config: { damping: 12 } });
   const rise = spring({ frame: frame - 14, fps, config: { damping: 200 } });
 
   return (
@@ -26,13 +25,6 @@ export const IntroScene: React.FC<{ p: PromoProps }> = ({ p }) => {
           }}
         />
       </AbsoluteFill>
-      {p.discount ? (
-        <AbsoluteFill style={{ alignItems: "flex-end", padding: "180px 70px" }}>
-          <Pill bg={p.accent} size={72} style={{ scale: String(pop), rotate: "-8deg" }}>
-            {p.discount}
-          </Pill>
-        </AbsoluteFill>
-      ) : null}
       <AbsoluteFill style={{ justifyContent: "flex-end", padding: "0 80px 230px", gap: 24 }}>
         <div
           style={{

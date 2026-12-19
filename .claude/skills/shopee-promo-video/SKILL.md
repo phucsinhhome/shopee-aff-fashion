@@ -63,7 +63,8 @@ If Chrome fails with `libnss3.so`/`libnspr4.so` missing, ask the user to run
    - Write natural Vietnamese, specific to what the data and images show.
    - Don't invent facts: no made-up material, certification or "chính hãng" claim unless the data or a banner image says so.
    - No emoji, because the font can't render them.
-   - No call to buy and no link in the video ("mua ngay", "chốt đơn", "link ở…"): the video ends on the product, price and rating.
+   - No call to buy, no link, no price and no discount in the video ("mua ngay", "chốt đơn", "link ở…", "giảm 20%", "chỉ 99k"):
+     the template shows none, and the copy must not add them. The video ends on the product photo, its name and the rating/sold line.
      The affiliate link only goes in the first comment.
    - Slides use images 2–9 in order (`image_02.jpg`…). Selling point *i* appears over image *i+1*, so match each point to its image.
      A product with only 3 images gets only 2 slides, so give 2 points.
@@ -77,7 +78,8 @@ If Chrome fails with `libnss3.so`/`libnspr4.so` missing, ask the user to run
    PATH=$HOME/.local/opt/node/bin:$PATH remotion-promo/node_modules/.bin/remotion ffmpeg -loglevel error -y -ss <sec> -i "data/<product folder>/output/promo.mp4" -frames:v 1 -vf scale=360:-1 <frames dir>/<name>.png
    ```
    (view the PNGs with Read; the bundled ffmpeg has no `hstack`, so view frames one by one).
-   Check that no text is cut off or overflowing, the images loaded, and the prices are right.
+   Check that no text is cut off or overflowing, the images loaded, the rating/sold numbers are right, and no price,
+   discount, buy button or link appears anywhere.
    If text overflows, shorten `promo-copy.json` and render again, at most 2 retries.
 5. Write the social posts by following `.claude/skills/shopee-promo-video/social-posts.md`. Read it fully; it has the policy rules.
    The output is `output/facebook_caption.md`, `facebook_comment.md`, `tiktok_caption.md` and `tiktok_comment.md`. Then run:

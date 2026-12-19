@@ -1,7 +1,7 @@
 import React from "react";
 import { AbsoluteFill, Img, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import { PromoProps } from "../schema";
-import { BlurBackdrop, fontFamily, Pill } from "./common";
+import { BlurBackdrop, fontFamily } from "./common";
 
 export const OutroScene: React.FC<{ p: PromoProps }> = ({ p }) => {
   const frame = useCurrentFrame();
@@ -17,15 +17,10 @@ export const OutroScene: React.FC<{ p: PromoProps }> = ({ p }) => {
           src={p.images[0]}
           style={{ width: 620, height: 620, objectFit: "cover", borderRadius: 40, border: "8px solid white", scale: String(inn(0)) }}
         />
-        <div style={{ display: "flex", alignItems: "center", gap: 30, opacity: inn(10), translate: `0px ${interpolate(inn(10), [0, 1], [60, 0])}px` }}>
-          <div style={{ fontSize: 120, fontWeight: 800, color: "white" }}>{p.price}</div>
-          {p.discount ? <Pill bg={p.accent} size={56}>{p.discount}</Pill> : null}
+        {/* No price or discount in the video (user's rule): the product name closes it instead. */}
+        <div style={{ fontSize: 76, fontWeight: 800, color: "white", textAlign: "center", lineHeight: 1.15, opacity: inn(10), translate: `0px ${interpolate(inn(10), [0, 1], [60, 0])}px` }}>
+          {p.headline}
         </div>
-        {p.priceBefore ? (
-          <div style={{ fontSize: 52, color: "rgba(255,255,255,0.7)", textDecoration: "line-through", marginTop: -30, opacity: inn(14) }}>
-            {p.priceBefore}
-          </div>
-        ) : null}
         {stats ? (
           <div style={{ display: "flex", alignItems: "center", gap: 14, fontSize: 46, fontWeight: 700, color: "#ffd54a", opacity: inn(20) }}>
             {p.rating ? (

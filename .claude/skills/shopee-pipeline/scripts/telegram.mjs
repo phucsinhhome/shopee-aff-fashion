@@ -11,8 +11,18 @@
 //        and a last line APPROVAL_DONE. Exit code 0 even when nothing is approved; 1 on errors.
 //   node telegram.mjs alert [--timeout 1800] [--buttons "done=✅ Đã xong;stop=❌ Dừng"] "text"
 //        sends an alert with buttons and waits for one press. Prints ANSWER <key>, or ANSWER none on timeout.
-import { readFileSync, existsSync, statSync, writeFileSync } from 'node:fs';
+//
+// Several pipelines on one machine may share one bot token (and chat). Telegram lets only one getUpdates poller run
+// per token, so the waiting processes elect one poller with a lock file in a shared folder keyed by the bot id
+// (TELEGRAM_SHARED_DIR, default ~/.local/state/telegram-bridge/<bot id>/). The poller copies every update into that
+// folder; each process reads its own button presses from there by its random run id, so no pipeline swallows another's.
+// When the poller finishes, another waiting process takes over and continues from the saved offset.
+// Every message starts with "[<TELEGRAM_PIPELINE_NAME>]" (default: the project folder's name) so the user can tell
+// pipelines apart. All pipelines sharing a token must use this version of the script.
+import { readFileSync, existsSync, statSync, writeFileSync, mkdirSync, openSync, closeSync, unlinkSync,
+  renameSync, readdirSync, writeSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
+import { homedir } from 'node:os';
 import { randomBytes } from 'node:crypto';
 import dns from 'node:dns';
 
@@ -22,7 +32,9 @@ const ROOT = resolve(import.meta.dirname, '../../../..');
 if (existsSync(join(ROOT, '.env'))) { try { process.loadEnvFile(join(ROOT, '.env')); } catch {} }
 const TOKEN = process.env.TELEGRAM_BOT_TOKEN;
 const CHAT = process.env.TELEGRAM_CHAT_ID;
-const API = `https://api.telegram.org/bot${TOKEN}`;
+const API = `${process.env.TELEGRAM_API_URL || 'https://api.telegram.org'}/bot${TOKEN}`; // URL override: tests only
+const LABEL = (process.env.TELEGRAM_PIPELINE_NAME || basename(ROOT)).trim(); // empty value = folder name
+const tag = (text) => (LABEL ? `[${LABEL}] ${text}` : text);
 const MAX_VIDEO = 49 * 1024 * 1024; // Bot API upload limit is 50 MB
 
 function die(msg) { console.error(`ERROR: ${msg}`); process.exit(1); }
@@ -50,7 +62,7 @@ async function call(method, params = {}, form) {
   }
 }
 
-const send = (text, extra = {}) => call('sendMessage', { chat_id: CHAT, text: text.slice(0, 4096), ...extra });
+const send = (text, extra = {}) => call('sendMessage', { chat_id: CHAT, text: tag(text).slice(0, 4096), ...extra });
 
 function productInfo(folder) {
   const out = join(folder, 'output');
@@ -62,11 +74,11 @@ function productInfo(folder) {
 }
 
 async function sendProduct(p, i, total, platforms, keyboard) {
-  const text = `[${i + 1}/${total}] ${p.name}\nNền tảng: ${platforms}\n\n${p.captionPreview || '(không có caption)'}`.slice(0, 1000);
+  const text = `(${i + 1}/${total}) ${p.name}\nNền tảng: ${platforms}\n\n${p.captionPreview || '(không có caption)'}`.slice(0, 950);
   if (p.video && statSync(p.video).size <= MAX_VIDEO) {
     const form = new FormData();
     form.append('chat_id', CHAT);
-    form.append('caption', text);
+    form.append('caption', tag(text));
     form.append('supports_streaming', 'true');
     form.append('reply_markup', JSON.stringify(keyboard));
     form.append('video', new Blob([readFileSync(p.video)], { type: 'video/mp4' }), 'promo.mp4');
@@ -78,8 +90,9 @@ async function sendProduct(p, i, total, platforms, keyboard) {
 // Telegram allows one getUpdates poller per bot token. A short overlap (e.g. a previous run's last long poll) clears
 // within seconds, so retry Conflict for up to 60 s. If it lasts longer, another program is polling this bot and would
 // receive the button presses: stop with a clear message.
-const CONFLICT_HINT = 'another program is polling this bot (same token: another computer, server or bot service). ' +
-  'Stop it, or give the pipeline its own bot from @BotFather and put that token in .env';
+const CONFLICT_HINT = 'another program is polling this bot: another computer, a server or bot service, or a pipeline ' +
+  'with an older telegram.mjs, or one whose TELEGRAM_SHARED_DIR differs. Pipelines on this machine that run this version share ' +
+  'one bot safely. Stop the other program, or give this pipeline its own bot from @BotFather and put that token in .env';
 let conflictSince = 0;
 async function pollUpdates(params) {
   for (;;) {
@@ -93,14 +106,94 @@ async function pollUpdates(params) {
   }
 }
 
-// Skip every update that arrived before this run, so old button presses can't approve anything.
-async function latestOffset() {
-  let u;
-  for (let i = 1; ; i++) {
-    try { u = await pollUpdates({ offset: -1, timeout: 0 }); break; }
-    catch (e) { if (i >= 3) throw e; await new Promise((r) => setTimeout(r, 2000 * i)); }
+// ---------- shared poller (several pipelines, one bot token) ----------
+const BOT_ID = String(TOKEN || '').split(':')[0] || 'nobot';
+const SHARED = join(process.env.TELEGRAM_SHARED_DIR || join(homedir(), '.local/state/telegram-bridge'), BOT_ID);
+const LOCK = join(SHARED, 'poller.lock');
+const OFFSET = join(SHARED, 'offset');
+const SPOOL = join(SHARED, 'updates');
+const RUNS = join(SHARED, 'runs');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+const readInt = (f) => { try { return parseInt(readFileSync(f, 'utf8'), 10); } catch { return NaN; } };
+function writeAtomic(f, data) { const t = `${f}.${process.pid}.tmp`; writeFileSync(t, data); renameSync(t, f); }
+function ensureShared() { for (const d of [SPOOL, RUNS]) mkdirSync(d, { recursive: true, mode: 0o700 }); }
+
+// The lock holds the poller's pid. A lock whose pid is gone (crash, kill) is taken over.
+let leading = false;
+function tryLead() {
+  if (leading && readInt(LOCK) === process.pid) return true;
+  leading = false;
+  for (let i = 0; i < 2; i++) {
+    try { const fd = openSync(LOCK, 'wx', 0o600); writeSync(fd, String(process.pid)); closeSync(fd); leading = true; return true; }
+    catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+      const pid = readInt(LOCK);
+      if (Number.isFinite(pid) && alive(pid)) return false;
+      try { unlinkSync(LOCK); } catch {} // stale (or half-written): remove and try once more
+    }
   }
-  return u.length ? u[u.length - 1].update_id + 1 : 0;
+  return false;
+}
+function releaseLead() { if (leading && readInt(LOCK) === process.pid) { try { unlinkSync(LOCK); } catch {} } leading = false; }
+const pollerPid = () => { const pid = readInt(LOCK); return Number.isFinite(pid) && pid !== process.pid && alive(pid) ? pid : 0; };
+
+// A run is "live" while its process waits for presses; the poller answers presses of dead runs as expired.
+function registerRun(run) { ensureShared(); writeAtomic(join(RUNS, run), String(process.pid)); }
+function unregisterRun(run) { try { unlinkSync(join(RUNS, run)); } catch {} }
+const runLive = (run) => /^[0-9a-f]{6}$/.test(run) && alive(readInt(join(RUNS, run)));
+process.on('exit', () => { releaseLead(); for (const r of myRuns) unregisterRun(r); });
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => process.exit(130));
+const myRuns = new Set();
+
+// One long poll as the poller: copy the updates into the spool, save the offset, answer presses nobody waits for.
+async function leaderPoll(seconds) {
+  const stored = readInt(OFFSET);
+  const offset = Number.isFinite(stored) ? stored : 0;
+  const updates = await pollUpdates({ offset, timeout: seconds, allowed_updates: ['callback_query'] });
+  if (readInt(LOCK) !== process.pid) { leading = false; return; } // lost the lock meanwhile: the new poller re-reads them
+  for (const u of updates) {
+    if (process.env.TG_DEBUG) console.error(`update ${u.update_id}: ${JSON.stringify(u.callback_query?.data ?? Object.keys(u))} chat=${u.callback_query?.message?.chat?.id}`);
+    writeAtomic(join(SPOOL, `${String(u.update_id).padStart(12, '0')}.json`), JSON.stringify(u));
+    const q = u.callback_query;
+    if (q && !runLive(String(q.data || '').split(':')[0]))
+      await call('answerCallbackQuery', { callback_query_id: q.id, text: 'Nút này đã hết hạn' }).catch(() => {});
+  }
+  if (updates.length) writeAtomic(OFFSET, String(updates[updates.length - 1].update_id + 1));
+  // Prune spool files older than 15 minutes: every waiting process reads the spool about once a second.
+  for (const f of readdirSync(SPOOL)) {
+    try { if (Date.now() - statSync(join(SPOOL, f)).mtimeMs > 15 * 60000) unlinkSync(join(SPOOL, f)); } catch {}
+  }
+}
+
+// Wait for this run's button presses until handle() returns true or the deadline passes.
+// handle(q) gets each callback_query whose data starts with "<run>:" and that came from our chat.
+async function waitCallbacks(run, deadline, handle) {
+  ensureShared();
+  myRuns.add(run);
+  registerRun(run);
+  const seen = new Set(readdirSync(SPOOL)); // older spool entries can't be ours: the run id is new
+  let errors = 0;
+  try {
+    while (Date.now() < deadline) {
+      if (tryLead()) {
+        try { await leaderPoll(Math.max(1, Math.min(10, Math.floor((deadline - Date.now()) / 1000)))); errors = 0; }
+        catch (e) { console.error(e.message); if (++errors > 1) await sleep(5000); }
+      } else await sleep(1000);
+      for (const f of readdirSync(SPOOL).sort()) {
+        if (seen.has(f) || !f.endsWith('.json')) continue;
+        seen.add(f);
+        let u; try { u = JSON.parse(readFileSync(join(SPOOL, f), 'utf8')); } catch { seen.delete(f); continue; }
+        const q = u.callback_query;
+        if (!q || String(q.data || '').split(':')[0] !== run) continue;
+        if (String(q.message?.chat?.id) !== String(CHAT)) {
+          await call('answerCallbackQuery', { callback_query_id: q.id, text: 'Nút này đã hết hạn' }).catch(() => {});
+          continue;
+        }
+        if (await handle(q)) return;
+      }
+    }
+  } finally { unregisterRun(run); myRuns.delete(run); releaseLead(); }
 }
 
 async function ask(args) {
@@ -120,7 +213,7 @@ async function ask(args) {
   const products = folders.map(productInfo);
   const decision = new Array(products.length).fill(null); // true | false | null
   const msgIds = [];
-  let offset = await latestOffset();
+  registerRun(run); myRuns.add(run); // before the buttons exist, so the poller never answers them as expired
 
   await send(`🛎 Duyệt đăng bài (${products.length} sản phẩm) lên ${opt.platforms}.\n` +
     `Bài đăng sẽ công khai. Bấm ✅ Đăng hoặc ❌ Bỏ qua cho từng sản phẩm. ` +
@@ -142,31 +235,17 @@ async function ask(args) {
     await send(yes ? '✅ Sẽ đăng' : '❌ Bỏ qua', { reply_parameters: { message_id: msgIds[i] } }).catch(() => {});
   };
 
-  const deadline = Date.now() + opt.timeout * 1000;
-  while (decision.includes(null) && Date.now() < deadline) {
-    const wait = Math.max(1, Math.min(30, Math.floor((deadline - Date.now()) / 1000)));
-    let updates;
-    try { updates = await pollUpdates({ offset, timeout: wait, allowed_updates: ['callback_query'] }); }
-    catch (e) { console.error(e.message); await new Promise(r => setTimeout(r, 5000)); continue; }
-    for (const u of updates) {
-      if (process.env.TG_DEBUG) console.error(`update ${u.update_id}: ${JSON.stringify(u.callback_query?.data ?? Object.keys(u))} chat=${u.callback_query?.message?.chat?.id}`);
-      offset = u.update_id + 1;
-      const q = u.callback_query;
-      if (!q) continue;
-      const fromChat = String(q.message?.chat?.id) === String(CHAT);
-      const [r, idx, yn] = String(q.data || '').split(':');
-      if (!fromChat || r !== run) { await call('answerCallbackQuery', { callback_query_id: q.id, text: 'Nút này đã hết hạn' }).catch(() => {}); continue; }
-      await call('answerCallbackQuery', { callback_query_id: q.id, text: yn === 'y' ? 'Đã duyệt' : 'Đã bỏ qua' }).catch(() => {});
-      if (idx === 'all') { for (let i = 0; i < products.length; i++) await setDecision(i, yn === 'y'); }
-      else if (decision[+idx] !== undefined) await setDecision(+idx, yn === 'y');
-    }
-  }
+  await waitCallbacks(run, Date.now() + opt.timeout * 1000, async (q) => {
+    const [, idx, yn] = String(q.data || '').split(':');
+    await call('answerCallbackQuery', { callback_query_id: q.id, text: yn === 'y' ? 'Đã duyệt' : 'Đã bỏ qua' }).catch(() => {});
+    if (idx === 'all') { for (let i = 0; i < products.length; i++) await setDecision(i, yn === 'y'); }
+    else if (decision[+idx] !== undefined) await setDecision(+idx, yn === 'y');
+    return !decision.includes(null);
+  });
   const result = products.map((p, i) => ({ folder: p.folder, decision: decision[i] === true ? 'APPROVED' : decision[i] === false ? 'REJECTED' : 'NO_ANSWER' }));
   if (opt.out) writeFileSync(opt.out, JSON.stringify({ run, platforms: opt.platforms, result }, null, 2));
   for (const r of result) console.log(`${r.decision} ${r.folder}`);
   console.log('APPROVAL_DONE'); // first, so the result is out even if the cleanup below fails
-  // Confirm the consumed updates so they aren't delivered again.
-  await call('getUpdates', { offset, timeout: 0 }).catch(() => {});
   if (allMsg) await call('editMessageReplyMarkup', { chat_id: CHAT, message_id: allMsg, reply_markup: { inline_keyboard: [] } }).catch(() => {});
   for (let i = 0; i < products.length; i++) if (decision[i] === null)
     await call('editMessageReplyMarkup', { chat_id: CHAT, message_id: msgIds[i], reply_markup: { inline_keyboard: [] } }).catch(() => {});
@@ -190,28 +269,17 @@ async function alert(args) {
   const run = randomBytes(3).toString('hex');
   const opts = buttons.split(';').map((b) => b.split('=')).filter(([k, l]) => k && l);
   if (!opts.length || opts.some(([k]) => !/^[a-z0-9_-]{1,20}$/i.test(k))) die('bad --buttons, use "key=Label;key2=Label 2"');
-  let offset = await latestOffset();
+  registerRun(run); myRuns.add(run);
   const msg = await send(text, { reply_markup: { inline_keyboard: [opts.map(([k, l]) => ({ text: l, callback_data: `${run}:${k}` }))] } });
   let answer = null;
-  const deadline = Date.now() + timeout * 1000;
-  while (!answer && Date.now() < deadline) {
-    const wait = Math.max(1, Math.min(30, Math.floor((deadline - Date.now()) / 1000)));
-    let updates;
-    try { updates = await pollUpdates({ offset, timeout: wait, allowed_updates: ['callback_query'] }); }
-    catch (e) { console.error(`getUpdates: ${e.message} ${e.cause?.code || e.cause?.message || ""}`); await new Promise((r) => setTimeout(r, 5000)); continue; }
-    for (const u of updates) {
-      if (process.env.TG_DEBUG) console.error(`update ${u.update_id}: ${JSON.stringify(u.callback_query?.data ?? Object.keys(u))} chat=${u.callback_query?.message?.chat?.id}`);
-      offset = u.update_id + 1;
-      const q = u.callback_query;
-      if (!q) continue;
-      const [r, key] = String(q.data || '').split(':');
-      const valid = String(q.message?.chat?.id) === String(CHAT) && r === run && opts.some(([k]) => k === key);
-      await call('answerCallbackQuery', { callback_query_id: q.id, text: valid ? 'Đã nhận' : 'Nút này đã hết hạn' }).catch(() => {});
-      if (valid && !answer) answer = key;
-    }
-  }
+  await waitCallbacks(run, Date.now() + timeout * 1000, async (q) => {
+    const [, key] = String(q.data || '').split(':');
+    const valid = opts.some(([k]) => k === key);
+    await call('answerCallbackQuery', { callback_query_id: q.id, text: valid ? 'Đã nhận' : 'Nút này đã hết hạn' }).catch(() => {});
+    if (valid && !answer) answer = key;
+    return !!answer;
+  });
   console.log(`ANSWER ${answer || 'none'}`); // first, so the result is out even if the cleanup below fails
-  await call('getUpdates', { offset, timeout: 0 }).catch(() => {});
   await call('editMessageReplyMarkup', { chat_id: CHAT, message_id: msg.message_id, reply_markup: { inline_keyboard: [] } }).catch(() => {});
   const label = answer ? opts.find(([k]) => k === answer)[1] : '⏰ Hết giờ, không có trả lời';
   await send(label, { reply_parameters: { message_id: msg.message_id } }).catch(() => {});
@@ -226,7 +294,15 @@ const [cmd, ...rest] = process.argv.slice(2);
 if (!TOKEN) die('TELEGRAM_BOT_TOKEN is not set (put it in .env in the project root)');
 try {
   if (cmd === 'chat-id') {
-    const u = await call('getUpdates', { timeout: 0 });
+    // Take the poller lock, so this read doesn't collide with a pipeline that is waiting for button presses.
+    ensureShared();
+    for (let i = 0; !tryLead(); i++) {
+      if (i >= 30) die(`another pipeline is waiting for Telegram answers (pid ${pollerPid() || '?'}); run chat-id again when it is done`);
+      await sleep(1000);
+    }
+    // allowed_updates is remembered by Telegram, and the pipelines ask for button presses only: ask for messages too.
+    const u = await pollUpdates({ timeout: 0, allowed_updates: ['message', 'callback_query'] });
+    releaseLead();
     const chats = new Map(u.map(x => (x.message || x.callback_query?.message || {}).chat).filter(Boolean).map(c => [c.id, c]));
     if (!chats.size) console.log('No messages yet: send any message to the bot in Telegram, then run this again.');
     for (const c of chats.values()) console.log(`${c.id}\t${c.type}\t${c.title || [c.first_name, c.last_name].filter(Boolean).join(' ')}${c.username ? ' @' + c.username : ''}`);
@@ -237,15 +313,29 @@ try {
       const chat = await call('getChat', { chat_id: CHAT });
       const hook = await call('getWebhookInfo');
       if (hook.url) die(`a webhook is set (${hook.url}); getUpdates won't work. Remove it with deleteWebhook.`);
-      // A competing poller cuts our long poll short with Conflict, usually within a few seconds. Poll for ~12 s
-      // without an offset, so nothing is confirmed (consumed). One clean poll means no competitor; two conflicts mean it's not a passing overlap.
-      let conflicts = 0;
-      for (let i = 0; i < 3 && conflicts < 2; i++) {
-        try { await call('getUpdates', { timeout: 4, limit: 1, allowed_updates: ['callback_query'] }); break; }
-        catch (e) { if (!/Conflict/.test(e.message)) throw e; conflicts++; await new Promise((r) => setTimeout(r, 1000)); }
+      ensureShared();
+      const sharedNote = `label "${LABEL || '(none)'}", shared state ${SHARED}`;
+      // Another pipeline on this machine is polling this bot right now: that is the shared poller, not a conflict.
+      const other = pollerPid();
+      if (other) {
+        console.log(`OK bot @${me.username} -> chat ${chat.id} (${chat.title || chat.first_name || chat.type}); ` +
+          `another pipeline on this machine (pid ${other}) is polling it now, which is fine; ${sharedNote}`);
+      } else {
+        // Hold the poller lock during the probe, so a pipeline starting now waits instead of colliding with it.
+        // A competing poller outside this machine's pipelines cuts our long poll short with Conflict, usually within a
+        // few seconds. Poll for ~12 s without an offset, so nothing is confirmed (consumed). One clean poll means no
+        // competitor; two conflicts mean it's not a passing overlap.
+        for (let i = 0; !tryLead() && i < 15; i++) await sleep(1000);
+        let conflicts = 0;
+        try {
+          for (let i = 0; i < 3 && conflicts < 2; i++) {
+            try { await call('getUpdates', { timeout: 4, limit: 1, allowed_updates: ['callback_query'] }); break; }
+            catch (e) { if (!/Conflict/.test(e.message)) throw e; conflicts++; await sleep(1000); }
+          }
+        } finally { releaseLead(); }
+        if (conflicts >= 2) die(`getUpdates conflict: ${CONFLICT_HINT}. Button answers (ask/alert) won't work; send still does.`);
+        console.log(`OK bot @${me.username} -> chat ${chat.id} (${chat.title || chat.first_name || chat.type}); ${sharedNote}`);
       }
-      if (conflicts >= 2) die(`getUpdates conflict: ${CONFLICT_HINT}. Button answers (ask/alert) won't work; send still does.`);
-      console.log(`OK bot @${me.username} -> chat ${chat.id} (${chat.title || chat.first_name || chat.type})`);
     } else if (cmd === 'send') {
       const text = rest.join(' ') || await readStdin();
       if (!text.trim()) die('nothing to send');

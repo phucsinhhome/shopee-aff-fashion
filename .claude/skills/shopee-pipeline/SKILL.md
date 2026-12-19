@@ -41,6 +41,8 @@ final report there (step 4). The helper is `.claude/skills/shopee-pipeline/scrip
 At the start of a run, check it once: `node .claude/skills/shopee-pipeline/scripts/telegram.mjs check` must print `OK …`.
 If it fails (no `.env`, bad token, webhook set), say so in one line and fall back to AskUserQuestion for step 3 and to
 chat only for step 4. Don't stop the run because of it.
+The bot may be shared with other pipelines on this machine: `OK …; another pipeline … is polling it now` is normal, and
+`ask`/`alert` coordinate with them on their own (see `INSTALL.md` step 7b). Never kill another pipeline's `telegram.mjs`.
 
 Optionally send a short progress line after steps 1 and 2 (`telegram.mjs send "…"`), e.g. `Đã render 3/3 video, chờ duyệt.`
 When a step needs the user to act on the computer (e.g. Shopee's anti-bot challenge in step 1), use `telegram.mjs alert`,

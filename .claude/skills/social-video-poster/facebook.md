@@ -7,6 +7,9 @@ Load the tools in one ToolSearch call:
 `select:mcp__chrome__list_pages,mcp__chrome__new_page,mcp__chrome__select_page,mcp__chrome__navigate_page,mcp__chrome__take_snapshot,mcp__chrome__take_screenshot,mcp__chrome__click,mcp__chrome__fill,mcp__chrome__type_text,mcp__chrome__press_key,mcp__chrome__upload_file,mcp__chrome__wait_for,mcp__chrome__evaluate_script,mcp__chrome__close_page`
 
 Work in **one new tab** (`new_page`) and close it at the end (step 7), also when you stop early. Never close the user's other tabs.
+**Mark that tab right after opening it**: `evaluate_script` with `() => { window.name = "shopee-poster"; return window.name; }`.
+The upload script uses only the marked tab, because the user may have their own tab on the same URL (e.g. the page's
+Reels list). The mark survives `navigate_page` and Facebook's own page changes within facebook.com.
 Prefer `take_snapshot`, which gives element uids, for finding elements, and `take_screenshot` to see the state.
 
 ## Per product
@@ -56,7 +59,9 @@ Do this before opening Facebook.
    page and that stays on the user's screen after the upload. The script in the next step clicks the button and intercepts the picker.
 3. **Upload with the skill's script, not `mcp__chrome__upload_file`.** The MCP resolves paths in WSL, Chrome is on Windows,
    and both path styles end in "Your file can't be uploaded: promo.mp4". From the project root, with your Reels tab open
-   and loaded (the script takes the most recently active tab whose URL contains the second argument), run:
+   and loaded, run the command below. Among the tabs whose URL contains the second argument, the script uses the one marked
+   `shopee-poster` (see the top of this file). If it says `ERR … none is marked "shopee-poster"`, set the mark again in your
+   tab with `evaluate_script` and rerun; never close or use the user's tabs to get past it.
    ```bash
    ~/.local/opt/node/bin/node .claude/skills/social-video-poster/scripts/set_video_file.mjs "data/<product>/output/promo.mp4" "{{FB_PAGE_ID}}/reels" --click "Create reel"
    ```

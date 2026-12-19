@@ -11,7 +11,11 @@
 // Since 2026-12-19 that click may load a new page (facebook.com/reels/create) instead of opening a modal. The script
 // then waits for the new page and retries finding the input for up to 20 s ("Cannot find context" is retried).
 // The path may be relative, /mnt/c/... or C:\....
-// tab-url-substring defaults to "facebook.com". The newest matching tab is used.
+// tab-url-substring defaults to "facebook.com".
+// Tab choice: the user may have their own tab on the same URL (e.g. the page's Reels list), so the poster marks its own
+// tab first with evaluate_script `() => { window.name = "shopee-poster"; }` (kept across same-site navigations).
+// Among the tabs whose URL matches, the script uses the one marked with --tab-name (default "shopee-poster").
+// With no marked tab it uses the only matching tab; with several unmarked matches it stops and lists them, never guessing.
 
 import path from "node:path";
 
@@ -20,8 +24,11 @@ const args = process.argv.slice(2);
 const clickAt = args.indexOf("--click");
 const clickLabel = clickAt >= 0 ? args.splice(clickAt, 2)[1] : "";
 if (clickAt >= 0 && !clickLabel) { console.error("--click needs a button label"); process.exit(2); }
+const nameAt = args.indexOf("--tab-name");
+const tabName = nameAt >= 0 ? args.splice(nameAt, 2)[1] : "shopee-poster";
+if (nameAt >= 0 && !tabName) { console.error("--tab-name needs a value"); process.exit(2); }
 const [input, match = "facebook.com"] = args;
-if (!input) { console.error("usage: set_video_file.mjs <mp4 or jpg/png path> [tab-url-substring] [--click <button label>]"); process.exit(2); }
+if (!input) { console.error("usage: set_video_file.mjs <mp4 or jpg/png path> [tab-url-substring] [--click <button label>] [--tab-name <window.name>]"); process.exit(2); }
 
 // Relative paths (e.g. "data/<product>/output/promo.mp4" from the project root) are resolved against the current directory.
 const isWin = /^[A-Za-z]:[\\/]/.test(input);
@@ -33,7 +40,27 @@ const winPath = abs.startsWith("/mnt/")
 
 const tabs = (await (await fetch(`${CDP}/json/list`)).json()).filter((t) => t.type === "page" && t.url.includes(match));
 if (!tabs.length) { console.error(`ERR no tab whose URL contains "${match}"`); process.exit(1); }
-const tab = tabs[0]; // /json/list lists the most recently active tab first
+// Read each candidate's window.name over a short-lived connection.
+const windowName = (t) => new Promise((res) => {
+  const w = new WebSocket(t.webSocketDebuggerUrl);
+  const done = (v) => { clearTimeout(timer); try { w.close(); } catch {} res(v); };
+  const timer = setTimeout(() => done(null), 3000);
+  w.onopen = () => w.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression: "window.name", returnByValue: true } }));
+  w.onmessage = (e) => { const m = JSON.parse(e.data); if (m.id === 1) done(m.result?.result?.value ?? null); };
+  w.onerror = () => done(null);
+});
+const names = await Promise.all(tabs.map(windowName));
+const marked = tabs.filter((_, i) => names[i] === tabName);
+const list = () => tabs.map((t, i) => `  ${t.url.slice(0, 90)}  window.name=${JSON.stringify(names[i])}`).join("\n");
+let tab;
+if (marked.length === 1) tab = marked[0];
+else if (marked.length > 1) { console.error(`ERR ${marked.length} tabs are marked "${tabName}"; close the extra ones:\n${list()}`); process.exit(1); }
+else if (tabs.length === 1) { tab = tabs[0]; console.log(`note: no tab marked "${tabName}"; using the only tab that matches "${match}"`); }
+else {
+  console.error(`ERR ${tabs.length} tabs match "${match}" and none is marked "${tabName}". In your own tab run ` +
+    `evaluate_script \`() => { window.name = "${tabName}"; }\`, then run this again:\n${list()}`);
+  process.exit(1);
+}
 
 const ws = new WebSocket(tab.webSocketDebuggerUrl);
 let id = 0;
@@ -127,7 +154,7 @@ ws.onopen = async () => {
       functionDeclaration: "function() { return [...(this.files || [])].map((f) => f.name + ' (' + f.size + ' bytes)') }",
       returnByValue: true,
     });
-    console.log(`ok tab="${tab.url.slice(0, 80)}" file="${winPath}" input_accept="${String(acc.result.value).slice(0, 40)}" files=${JSON.stringify(chk.result.value)}`);
+    console.log(`ok tab="${tab.url.slice(0, 80)}" marked=${marked.length === 1} file="${winPath}" input_accept="${String(acc.result.value).slice(0, 40)}" files=${JSON.stringify(chk.result.value)}`);
   } catch (err) {
     console.error("ERR", err.message);
     process.exitCode = 1;

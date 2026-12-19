@@ -21,7 +21,7 @@ for dir in "$@"; do
       *_comment) grep -qiE 'affiliate|tiếp thị liên kết|hoa hồng' <<<"$txt" && probs+=("comment talks about affiliate/commission") ;;
     esac
     # Tone (social-posts.md): no price, no buying push, no first-hand use claims.
-    price=$(sed -E 's/đánh giá//gI' <<<"$txt" | grep -oiE '[0-9][0-9.,]*[[:space:]]?(₫|đ|k|nghìn|ngàn|triệu)([^[:alpha:]]|$)|₫[0-9]|giá|giảm|sale|voucher|deal' | sort -u | paste -sd, -)
+    price=$(sed -E 's/đánh giá//gI; s/[0-9][0-9.,]*[[:space:]]?(k|nghìn|ngàn|triệu)\+?[[:space:]]*(người|lượt|đơn|đã bán|bạn|chị em|khách)//gI' <<<"$txt" | grep -oiE '[0-9][0-9.,]*[[:space:]]?(₫|đ|k|nghìn|ngàn|triệu)([^[:alpha:]]|$)|₫[0-9]|giá|giảm|sale|voucher|deal' | sort -u | paste -sd, -)
     [ -n "$price" ] && probs+=("mentions price: $price")
     push=$(grep -oiE 'mua ngay|chốt đơn|đặt hàng|link mua|săn ngay|inbox|order|mua đi' <<<"$txt" | sort -u | paste -sd, -)
     [ -n "$push" ] && probs+=("buying push: $push")

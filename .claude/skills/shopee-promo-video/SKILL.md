@@ -11,7 +11,7 @@ Uses the reusable Remotion project at `remotion-promo/`.
 Read its `README.md` for the scenes and props. **Never scaffold a new Remotion project per product.**
 The project is bundled once into `remotion-promo/build/`, and each render only passes props and serves that product's `media/`.
 
-Node: always `PATH=$HOME/.local/opt/node/bin:$PATH`. The Windows `npx` on PATH breaks on WSL paths.
+Node: always `PATH=$HOME/.local/opt/node/bin:$PATH`. Run commands with the Bash tool (Git Bash); Node isn't on PATH.
 
 ## 1. Pick the product folders
 
@@ -35,8 +35,6 @@ PATH=$HOME/.local/opt/node/bin:$PATH node remotion-promo/scripts/render-product.
 ```
 
 This reuses `build/` if `src/` hasn't changed. It must run **before** starting parallel renders, so two renders never rebuild at the same time.
-If Chrome fails with `libnss3.so`/`libnspr4.so` missing, ask the user to run
-`sudo apt-get install -y libnss3 libnspr4` in a separate WSL terminal. The `!` prompt can't ask for a sudo password.
 
 ## 3. Process each product
 
@@ -56,7 +54,7 @@ If Chrome fails with `libnss3.so`/`libnspr4.so` missing, ask the user to run
      "sellingPoints": ["≤ 26 chars each", "2–4 items, one per image slide, in image order"],
      "variantsTitle": "≤ 22 chars, colour-grid heading, e.g. '4 màu dễ phối'",
      "accent": "optional hex colour that suits the product (default #ee4d2d)",
-     "sizes": "optional, ≤ 50 chars, overrides the size line",
+     "sizes": "optional, ≤ 50 chars, overrides the size line. Sizes only, e.g. 'S - M - L - XL': the template already shows 'Size:'",
      "skipImages": ["optional: image_01.jpg", "seller photos with a promo banner to leave out"]
    }
    ```

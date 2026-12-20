@@ -57,8 +57,8 @@ Do this before opening Facebook.
    If the tab says "You haven't created any reels yet.", note "none".
 2. **Don't click "Create reel" yourself.** A normal click opens a Windows "Open" file picker that you can't see from the
    page and that stays on the user's screen after the upload. The script in the next step clicks the button and intercepts the picker.
-3. **Upload with the skill's script, not `mcp__chrome__upload_file`.** The MCP resolves paths in WSL, Chrome is on Windows,
-   and both path styles end in "Your file can't be uploaded: promo.mp4". From the project root, with your Reels tab open
+3. **Upload with the skill's script, not `mcp__chrome__upload_file`.** It targets the upload's video input directly.
+   From the project root, with your Reels tab open
    and loaded, run the command below. Among the tabs whose URL contains the second argument, the script uses the one marked
    `shopee-poster` (see the top of this file). If it says `ERR … none is marked "shopee-poster"`, set the mark again in your
    tab with `evaluate_script` and rerun; never close or use the user's tabs to get past it.

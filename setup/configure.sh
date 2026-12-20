@@ -3,7 +3,7 @@
 #
 #   bash setup/configure.sh --page-id mypage.vn --page-name "My Page VN" \
 #        --chrome-profile "Default" --chrome-user-data-dir 'C:\Users\me\ChromeClaude\User Data' \
-#        [--chrome-exe "/mnt/c/Program Files/Google/Chrome/Application/chrome.exe"] \
+#        [--chrome-exe "C:/Program Files/Google/Chrome/Application/chrome.exe"] \
 #        [--product-keywords "váy, áo len, đồ ngủ"] [--min-sold 100]
 #   bash setup/configure.sh            # re-apply the values saved in setup/local.env (e.g. after git pull)
 #   bash setup/configure.sh --reset    # put the placeholders back (do this before committing skill changes)
@@ -20,6 +20,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 ENV_FILE=setup/local.env
 LAUNCHER="$HOME/.local/bin/chrome-mcp-wsl"
+# Windows: "python3" is usually the Microsoft Store stub, so use the first one that really runs.
+PY=""
+for c in python3 python; do "$c" -c "" >/dev/null 2>&1 && { PY=$c; break; }; done
+[ -n "$PY" ] || { echo "Python 3 not found" >&2; exit 1; }
+export PYTHONUTF8=1
 
 FB_PAGE_ID="" FB_PAGE_NAME="" CHROME_PROFILE="" CHROME_USER_DATA_DIR="" CHROME_EXE="" PRODUCT_KEYWORDS="" MIN_SOLD="" RESET=0
 [ -f "$ENV_FILE" ] && . "$ENV_FILE"
@@ -36,14 +41,14 @@ while [ $# -gt 0 ]; do
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
-: "${CHROME_EXE:=/mnt/c/Program Files/Google/Chrome/Application/chrome.exe}"
+: "${CHROME_EXE:=C:/Program Files/Google/Chrome/Application/chrome.exe}"
 : "${MIN_SOLD:=0}"
 case "$MIN_SOLD" in ''|*[!0-9]*) echo "--min-sold must be a whole number, got: $MIN_SOLD" >&2; exit 2 ;; esac
 case "$PRODUCT_KEYWORDS" in *$'\n'*|*'{{'*) echo "bad value for --product-keywords" >&2; exit 2 ;; esac
 
 export FB_PAGE_ID FB_PAGE_NAME CHROME_PROFILE CHROME_USER_DATA_DIR CHROME_EXE RESET
 
-python3 - <<'PY'
+"$PY" - <<'PY'
 import os, pathlib, re, sys
 keys = ["FB_PAGE_ID", "FB_PAGE_NAME", "CHROME_PROFILE"]
 vals = {k: os.environ[k] for k in keys}
@@ -74,7 +79,7 @@ for p in files:
         else:
             t = t.replace("{{" + k + "}}", vals[k])
     if t != s:
-        p.write_text(t, encoding="utf-8")
+        p.write_text(t, encoding="utf-8", newline="\n")
         changed += 1
 print(f"{'reset' if reset else 'configured'} {changed} file(s) under .claude/")
 
@@ -100,12 +105,12 @@ if [ -z "$CHROME_USER_DATA_DIR" ]; then
 fi
 mkdir -p "$(dirname "$LAUNCHER")"
 tmp=$(mktemp)
-python3 - "$tmp" <<'PY'
+"$PY" - "$tmp" <<'PY'
 import os, sys, pathlib
 s = pathlib.Path("setup/chrome-mcp-wsl.template").read_text(encoding="utf-8")
 for k in ["CHROME_PROFILE", "CHROME_USER_DATA_DIR", "CHROME_EXE"]:
     s = s.replace("{{" + k + "}}", os.environ[k])
-pathlib.Path(sys.argv[1]).write_text(s, encoding="utf-8")
+pathlib.Path(sys.argv[1]).write_text(s, encoding="utf-8", newline="\n")
 PY
 if [ -f "$LAUNCHER" ] && ! cmp -s "$tmp" "$LAUNCHER"; then
   cp "$LAUNCHER" "$LAUNCHER.bak"

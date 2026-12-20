@@ -1,6 +1,6 @@
 ---
 name: shopee-pipeline
-description: End-to-end orchestrator for Shopee affiliate content. Step 1 grabs products (product_picker agent, shopee-affiliate-product skill). Step 2 makes the promo video, captions and comments in parallel (promo_video_maker agents, shopee-promo-video skill). Step 3 posts to each social platform (one poster agent per platform, social-video-poster skill). Use when the user asks to run the whole pipeline or several of its steps in one go ("chạy pipeline", "lấy sản phẩm rồi làm video rồi đăng", "grab N products and post them"), or to resume a pipeline run. Arguments, all optional: count=N keyword="..." platforms=facebook,tiktok workers=2 from=pick|video|post folders="<path>;<path>".
+description: End-to-end orchestrator for Shopee affiliate content. Step 1 grabs products (product_picker agent, shopee-affiliate-product skill). Step 2 makes the promo video, captions and comments in parallel (promo_video_maker agents, shopee-promo-video skill). Step 3 posts to each social platform (one poster agent per platform, social-video-poster skill). Use when the user asks to run the whole pipeline or several of its steps in one go ("chạy pipeline", "lấy sản phẩm rồi làm video rồi đăng", "grab N products and post them"), or to resume a pipeline run. Arguments, all optional: count=N keyword="..." platforms=facebook,tiktok workers=2 from=pick|video|post folders="<path>;<path>" until=video|post.
 ---
 
 # Shopee pipeline orchestrator
@@ -28,6 +28,7 @@ Product folders live in `data/<code>_<name>/`. Files on disk are the hand-off be
 | `platforms` | every platform marked **ready** below | where to post |
 | `workers` | 2 | max parallel `promo_video_maker` agents. Rendering is CPU-heavy, so don't go above 3 |
 | `from` | `pick` | `video`: skip step 1 and use the TODO folders (or `folders`). `post`: skip steps 1–2 |
+| `until` | `post` | `video`: stop after step 2. No approval, no posting, no step 4 report. Used by the daily schedule (`scheduler/`), which asks for approval and posts at set times itself |
 | `folders` | none | explicit product folders instead of step 1's output (paths under `data/`) |
 
 Restate the plan in one line, then start. Don't ask questions before step 3's confirmation unless the request is unclear.
@@ -126,6 +127,9 @@ Folders: step 1's list, or `folders`, or the TODO list from the `shopee-promo-vi
    `bash .claude/skills/shopee-promo-video/check_social.sh "<folder>"` and `ls -la "<folder>/output/promo.mp4"`.
 
 Only folders that pass go to step 3.
+
+**With `until=video`, stop here.** Print a `READY_FOLDERS:` block (one passing folder per line) and end the run.
+The daily schedule (`scheduler/run.sh`) then sends the approval request on Telegram and posts each approved video at its time slot.
 
 ## 3. Post: one agent per platform
 

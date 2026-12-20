@@ -12,10 +12,10 @@ bad()  { printf '  FAIL  %s\n' "$*"; fail=1; }
 warn() { printf '  WARN  %s\n' "$*"; }
 
 echo "== system"
-grep -qi microsoft /proc/version 2>/dev/null && ok "running in WSL" || warn "not WSL: the Chrome launcher and video upload assume WSL + Windows Chrome"
-case "$PWD" in /mnt/[a-z]/*) ok "repo is on a Windows drive ($PWD)";; *) bad "repo must be under /mnt/<drive>/ so Windows Chrome can open the videos (now: $PWD)";; esac
-for c in git curl python3; do command -v $c >/dev/null && ok "$c" || bad "$c not installed"; done
-[ -x "$NODE" ] && ok "node $("$NODE" -v) at ~/.local/opt/node" || bad "Linux Node missing at ~/.local/opt/node/bin/node"
+case "$(uname -s)" in MINGW*|MSYS*) ok "running in Git Bash on Windows";; *) bad "this checkout is set up for native Windows: run it in Git Bash";; esac
+for c in git curl; do command -v $c >/dev/null && ok "$c" || bad "$c not installed"; done
+{ python3 -c "" || python -c ""; } >/dev/null 2>&1 && ok "python" || bad "Python 3 not installed"
+[ -x "$NODE" ] && ok "node $("$NODE" -v) at ~/.local/opt/node" || bad "Node missing at ~/.local/opt/node/bin/node"
 [ -x "$NPM" ] || bad "npm missing at ~/.local/opt/node/bin/npm"
 
 echo "== dependencies"
@@ -28,9 +28,8 @@ if [ -x "$NODE" ] && [ -d remotion-promo/node_modules/remotion ]; then
     bad "Remotion headless browser: $(tail -2 /tmp/remotion-browser.$$ | tr '\n' ' ')"
   fi
   rm -f /tmp/remotion-browser.$$
-  missing=$(ldd remotion-promo/node_modules/.remotion/chrome-headless-shell/*/*/chrome-headless-shell-*/chrome-headless-shell 2>/dev/null | grep 'not found' | awk '{print $1}' | tr '\n' ' ')
-  [ -z "$missing" ] && ok "headless browser system libraries" || bad "missing system libraries: $missing"
 fi
+[ -d remotion-promo/public ] && ok "remotion-promo/public exists" || bad "remotion-promo/public missing: mkdir remotion-promo/public"
 [ -d remotion-promo/build ] && ok "Remotion bundle built" || warn "Remotion bundle not built yet (the pipeline builds it)"
 PATH="$HOME/.local/opt/node/bin:$PATH" command -v chrome-devtools-mcp >/dev/null && ok "chrome-devtools-mcp" || bad "chrome-devtools-mcp not installed globally"
 command -v claude >/dev/null && ok "claude CLI" || warn "claude CLI not on PATH"

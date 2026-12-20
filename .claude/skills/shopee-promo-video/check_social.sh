@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Check the 4 social post files and the music suggestion (music.json) of one or more product folders.
 # Usage: bash check_social.sh "<product folder>" ["<product folder>" ...]
+# Windows: "python3" is often the Microsoft Store stub, so use the first Python that really runs, in UTF-8 mode.
+PY=""
+for c in python3 python "py -3"; do $c -c "" >/dev/null 2>&1 && { PY=$c; break; }; done
+export PYTHONUTF8=1
 fail=0
 for dir in "$@"; do
   out="$dir/output"
@@ -39,8 +43,9 @@ for dir in "$@"; do
   # Music suggestion for the poster (searched in Facebook's "Add music"; the video itself is silent).
   m="$out/music.json"
   if [ ! -s "$m" ]; then echo "  FAIL music.json missing or empty"; fail=1
-  elif mres=$(python3 -c 'import json,sys
-d=json.load(open(sys.argv[1]))
+  elif [ -z "$PY" ]; then echo "  FAIL music.json: no working Python 3 (python3, python or py -3)"; fail=1
+  elif mres=$($PY -c 'import json,sys
+d=json.load(open(sys.argv[1],encoding="utf-8"))
 assert isinstance(d.get("mood"),str) and d["mood"].strip(), "mood missing"
 songs=d.get("songs")
 assert isinstance(songs,list) and 1<=len(songs)<=4, "songs must be a list of 1-4 items"
@@ -50,7 +55,7 @@ import os,re,unicodedata
 tp=os.path.join(os.path.dirname(os.path.abspath(sys.argv[2])),"trending_songs.json")
 if os.path.exists(tp):
     n=lambda t: re.sub(r"[\W_]+"," ",re.sub(r"\(.*?\)"," ",unicodedata.normalize("NFC",str(t).lower()))).strip()
-    pool={n(x.get("title")) for x in json.load(open(tp)).get("songs",[]) if x.get("lang")=="vi" and x.get("energy") in ("fast","fun")}
+    pool={n(x.get("title")) for x in json.load(open(tp,encoding="utf-8")).get("songs",[]) if x.get("lang")=="vi" and x.get("energy") in ("fast","fun")}
     off=[x["title"] for x in songs if n(x["title"]) not in pool]
     assert not off, "not from the fast/fun Vietnamese pool (run pick_songs.mjs): "+", ".join(off)
 q=d.get("queries")

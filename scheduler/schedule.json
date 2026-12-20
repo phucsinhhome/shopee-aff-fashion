@@ -1,0 +1,11 @@
+{
+  "_comment": "Daily Facebook posting plan (Vietnam time). Edit weekday/weekend to change the number and times of posts; every time used must also be in task_times, then rerun scheduler/install_tasks.ps1.",
+  "phase": "Week 1 ramp-up from 2026-12-21: 3 a day on weekdays, 4 a day at weekends",
+  "platforms": "facebook",
+  "prepare_at": "05:30",
+  "summary_at": "23:00",
+  "weekday": ["11:30", "19:30", "21:30"],
+  "weekend": ["10:30", "15:00", "20:00", "22:00"],
+  "task_times": ["07:00", "08:30", "10:30", "11:30", "12:30", "15:00", "17:00", "17:30", "19:30", "20:00", "21:30", "22:00"],
+  "approval_close_minutes_before_first_slot": 15
+}

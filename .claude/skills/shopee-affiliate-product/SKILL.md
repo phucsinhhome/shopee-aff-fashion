@@ -56,7 +56,7 @@ calls the same APIs the site uses:
    Don't pass `--no-filter` or a lower `--min-sold` on your own. The first output line shows the filter in use, and each
    product's `product.json` records it under `filter`. To change it for good:
    `bash setup/configure.sh --product-keywords "váy, áo len" --min-sold 200` (other saved values are kept).
-   Use the Linux Node at `~/.local/opt/node/bin/node`. The Windows `npx` on PATH doesn't work from WSL paths.
+   Run commands with the Bash tool (Git Bash). Use the Node at `~/.local/opt/node/bin/node`; it isn't on PATH.
 4. Check the result: the folder name starts with the code from the link, `metadata.md` has no empty key fields,
    and `file media/*` shows JPEG/MP4.
 5. Tell the user the product name, affiliate link, folder path and media count.

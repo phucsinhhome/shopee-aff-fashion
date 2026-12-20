@@ -1,19 +1,15 @@
 #!/usr/bin/env bash
-# chrome-devtools-mcp running in WSL, driving Windows Chrome with the
+# chrome-devtools-mcp running in Git Bash on native Windows, driving Chrome with the
 # "{{CHROME_PROFILE}}" profile in "{{CHROME_USER_DATA_DIR}}".
 # Starts that Chrome with remote debugging on port 9333 if it isn't already up.
-# Needs WSL mirrored networking so 127.0.0.1 reaches the Windows host.
+# The file keeps its old name (chrome-mcp-wsl) because the skills refer to it.
 # Installed by setup/configure.sh from setup/chrome-mcp-wsl.template. Edit the template, not the copy.
 PORT=9333
 URL="http://127.0.0.1:$PORT"
 export PATH="$HOME/.local/opt/node/bin:$PATH"
 if ! curl -fs "$URL/json/version" >/dev/null 2>&1; then
-  "{{CHROME_EXE}}" \
-    --remote-debugging-port=$PORT \
-    '--user-data-dir={{CHROME_USER_DATA_DIR}}' \
-    '--profile-directory={{CHROME_PROFILE}}' \
-    --no-first-run >/dev/null 2>&1 </dev/null &
-  disown
+  # Start-Process detaches Chrome, so it stays open when Claude Code stops this MCP server.
+  powershell.exe -NoProfile -Command "Start-Process -FilePath '{{CHROME_EXE}}' -ArgumentList '--remote-debugging-port=$PORT','\"--user-data-dir={{CHROME_USER_DATA_DIR}}\"','\"--profile-directory={{CHROME_PROFILE}}\"','--no-first-run'" >/dev/null 2>&1 </dev/null
   for i in $(seq 1 40); do
     curl -fs "$URL/json/version" >/dev/null 2>&1 && break
     sleep 0.5

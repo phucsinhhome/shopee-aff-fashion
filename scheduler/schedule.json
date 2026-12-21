@@ -7,5 +7,7 @@
   "weekday": ["11:30", "19:30", "21:30"],
   "weekend": ["10:30", "15:00", "20:00", "22:00"],
   "task_times": ["07:00", "08:30", "10:30", "11:30", "12:30", "15:00", "17:00", "17:30", "19:30", "20:00", "21:30", "22:00"],
-  "approval_close_minutes_before_first_slot": 15
+  "approval_close_minutes_before_first_slot": 15,
+  "carry_over_days": 7,
+  "video_workers": 1
 }

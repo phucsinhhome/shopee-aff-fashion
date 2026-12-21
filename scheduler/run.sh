@@ -39,26 +39,32 @@ send one line with telegram.mjs send, keep the folders already saved, and contin
 case "${1:-}" in
   prepare)
     lock || exit 1
-    N=$($S count)
-    log "prepare: $N posts today at $($S slots | tr '\n' ' ')"
-    chrome "chuẩn bị" || exit 1
-    claude -p --permission-mode auto --allowedTools $TOOLS -- \
-      "/shopee-pipeline count=$N platforms=facebook until=video
+    SLOTS=$($S count); CARRY=$($S carryover "$DATE"); N=$(( SLOTS > CARRY ? SLOTS - CARRY : 0 ))
+    W=$("$NODE" -e "console.log(require('./scheduler/schedule.json').video_workers || 1)")
+    log "prepare: $SLOTS posts today at $($S slots | tr '\n' ' '); $CARRY carried over from earlier days; grabbing $N"
+    if [ "$N" -gt 0 ]; then
+      chrome "chuẩn bị" || exit 1
+      claude -p --permission-mode auto --allowedTools $TOOLS -- \
+        "/shopee-pipeline count=$N platforms=facebook workers=$W until=video
 
 $UNATTENDED" || log "claude prepare exited $?"
+    fi
     mapfile -t C < <($S candidates)
-    if [ ${#C[@]} -eq 0 ]; then tg "⚠️ Hôm nay không có video nào sẵn sàng để đăng (xem log $LOG)."; log "no candidates"; exit 1; fi
+    if [ ${#C[@]} -eq 0 ]; then
+      if [ "$CARRY" -gt 0 ]; then tg "Lịch đăng Facebook hôm nay: $($S slots | paste -sd ' ' -). Đăng $CARRY video đã duyệt từ hôm trước, không có video mới cần duyệt."; log "only carried-over videos today"; exit 0; fi
+      tg "⚠️ Hôm nay không có video nào sẵn sàng để đăng (xem log $LOG)."; log "no candidates"; exit 1
+    fi
     T=$($S approval-timeout)
     log "asking approval for ${#C[@]} folder(s), timeout ${T}s"
     rm -rf "$LOCK"; trap - EXIT   # don't block slots while waiting for the user
-    tg "Lịch đăng Facebook hôm nay: $($S slots | paste -sd ' ' -). Duyệt ${#C[@]} video bên dưới trước $(date -d "+$T sec" +%H:%M)."
+    EXTRA=""; [ "$CARRY" -gt 0 ] && EXTRA=" $CARRY video đã duyệt từ hôm trước sẽ đăng trước."
+    tg "Lịch đăng Facebook hôm nay: $($S slots | paste -sd ' ' -).$EXTRA Duyệt ${#C[@]} video bên dưới trước $(date -d "+$T sec" +%H:%M). Video duyệt mà chưa đến lượt sẽ đăng vào ngày sau."
     "$NODE" "$TG" ask --platforms "$("$NODE" -e "console.log(require('./scheduler/schedule.json').platforms)")" \
-      --timeout "$T" --out "data/schedule/$DATE.approval.json" "${C[@]}" || { log "approval failed"; tg "⚠️ Gửi yêu cầu duyệt thất bại, hôm nay không đăng tự động."; exit 1; }
+      --timeout "$T" --out "data/schedule/$DATE.approval.json" "${C[@]}" || { log "approval failed"; tg "⚠️ Gửi yêu cầu duyệt thất bại, hôm nay chỉ đăng video đã duyệt từ hôm trước (nếu có)."; exit 1; }
     ;;
   slot)
     T="${2:?slot time HH:MM}"
     $S slots | grep -qx "$T" || exit 0
-    [ -f "data/schedule/$DATE.approval.json" ] || { log "slot $T: no approval file yet"; exit 0; }
     lock || { tg "⚠️ Khung $T bị bỏ qua: lượt đăng trước vẫn đang chạy."; exit 1; }
     F=$($S next "$DATE") || { log "slot $T: nothing approved left"; exit 0; }
     log "slot $T: posting $F"
